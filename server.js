@@ -41,10 +41,9 @@ app.use('/sounds', express.static(path.join(__dirname, 'sounds')));
 app.use('/api/admin', adminRoutes);
 app.use('/api/chapters', chapterRoutes);
 
-let questionTimer = null;
 let questions = [];
 const rooms = {};
-let answeredParticipants = new Set();
+const DISCONNECT_GRACE_MS = 45000;
 
 // Helper: Get local IP
 function getLocalIpAddress() {
@@ -59,14 +58,103 @@ function getLocalIpAddress() {
   return 'localhost';
 }
 
+// Helper: Active (non-disconnected) players in a room
+function getActivePlayersList(room) {
+  if (!room || !room.players) return [];
+  return Object.values(room.players).filter(p => !p.disconnected);
+}
+
 // Helper: Leaderboard sorting
-function getSortedLeaderboard(room) {
-  return Object.values(room.players).sort((a, b) => {
+function getSortedLeaderboard(room, { activeOnly = false } = {}) {
+  if (!room || !room.players) return [];
+  const list = activeOnly ? getActivePlayersList(room) : Object.values(room.players);
+  return list.sort((a, b) => {
     if (b.score !== a.score) {
       return b.score - a.score;
     }
-    return a.totalTime - b.totalTime;
+    return (a.totalTime || 0) - (b.totalTime || 0);
   });
+}
+
+// Helper: Clear all active timers/timeouts on a specific room
+function clearRoomTimers(room) {
+  if (!room) return;
+  if (room.questionTimer) {
+    clearInterval(room.questionTimer);
+    room.questionTimer = null;
+  }
+  if (room.nextQuestionTimeout) {
+    clearTimeout(room.nextQuestionTimeout);
+    room.nextQuestionTimeout = null;
+  }
+  if (room.readingTimeout) {
+    clearTimeout(room.readingTimeout);
+    room.readingTimeout = null;
+  }
+}
+
+function clearRoomDisconnectTimers(room) {
+  if (!room || !room.disconnectTimers) return;
+  for (const timerId of Object.values(room.disconnectTimers)) {
+    clearTimeout(timerId);
+  }
+  room.disconnectTimers = {};
+}
+
+// Helper: Attach or re-attach a socket player cleanly to a room
+function attachPlayerToRoom(socket, roomId, name) {
+  const room = rooms[roomId];
+  if (!room) return null;
+
+  socket.join(roomId);
+  socket.data.roomId = roomId;
+  socket.data.playerName = name;
+
+  if (!room.players) room.players = {};
+  if (!room.disconnectTimers) room.disconnectTimers = {};
+
+  if (room.disconnectTimers[socket.id]) {
+    clearTimeout(room.disconnectTimers[socket.id]);
+    delete room.disconnectTimers[socket.id];
+  }
+
+  // Reconnect/rejoin by same player name: preserve score/totalTime and replace stale socket entry
+  const existingByName = Object.values(room.players).find(
+    p => p.id !== socket.id && p.name === name
+  );
+
+  if (existingByName) {
+    if (room.disconnectTimers[existingByName.id]) {
+      clearTimeout(room.disconnectTimers[existingByName.id]);
+      delete room.disconnectTimers[existingByName.id];
+    }
+    const preservedScore = existingByName.score || 0;
+    const preservedTime = existingByName.totalTime || 0;
+    delete room.players[existingByName.id];
+    if (room.answeredParticipants) {
+      room.answeredParticipants.delete(existingByName.id);
+    }
+    room.players[socket.id] = {
+      id: socket.id,
+      name,
+      score: preservedScore,
+      totalTime: preservedTime,
+      disconnected: false
+    };
+  } else if (!room.players[socket.id]) {
+    room.players[socket.id] = {
+      id: socket.id,
+      name,
+      score: 0,
+      totalTime: 0,
+      disconnected: false
+    };
+  } else {
+    room.players[socket.id].name = name;
+    room.players[socket.id].disconnected = false;
+  }
+
+  return room;
 }
 
 // --- AUTHENTICATION GATEKEEPERS ---
@@ -200,7 +288,7 @@ app.get('/api/questions', async (req, res) => {
   try {
     const category = req.query.category || 'default';
     const fetchedQuestions = await Question.find({ category: category });
-    
+
     if (fetchedQuestions.length === 0 && category !== 'default') {
       const defaultQuestions = await Question.find({ category: 'default' });
       return res.json({ success: true, category: 'default', questions: defaultQuestions });
@@ -226,7 +314,7 @@ app.post('/api/topics/:topicId/questions', async (req, res) => {
   try {
     const { topicId } = req.params;
     const { question, options, answer, category, chapterId } = req.body;
-    
+
     const lastQuestion = await Question.findOne().sort({ id: -1 });
     const newId = lastQuestion ? lastQuestion.id + 1 : 1;
 
@@ -234,11 +322,11 @@ app.post('/api/topics/:topicId/questions', async (req, res) => {
       id: newId,
       question,
       options,
-      answer: parseInt(answer),
+      answer: parseInt(answer, 10),
       category: topicId || category || 'default',
       chapterId: chapterId || null
     });
-    
+
     await newQuestion.save();
     res.json({ success: true, message: 'Question added successfully!' });
   } catch (err) {
@@ -261,7 +349,7 @@ app.put('/api/questions/:id', async (req, res) => {
     await Question.findByIdAndUpdate(req.params.id, {
       question,
       options,
-      answer: parseInt(answer),
+      answer: parseInt(answer, 10),
       category
     });
     res.json({ success: true, message: 'Question updated successfully!' });
@@ -295,7 +383,7 @@ app.post('/api/topics/:topicId/bulk-upload', upload.single('file'), async (req, 
           row.option3 || row.Option3 || '',
           row.option4 || row.Option4 || ''
         ],
-        answer: parseInt(row.answer !== undefined ? row.answer : row.Answer),
+        answer: parseInt(row.answer !== undefined ? row.answer : row.Answer, 10),
         category: topicId,
         chapterId: row.chapterId || row.ChapterId || chapterId || null
       }));
@@ -312,213 +400,15 @@ app.post('/api/topics/:topicId/bulk-upload', upload.single('file'), async (req, 
   }
 });
 
-
 // --- SOCKET.IO REAL-TIME GAME LOGIC ---
-io.on('connection', (socket) => {
-  
-  socket.on('join_room', ({ roomId, name }) => {
-    const room = rooms[roomId];
-    if (!room) return socket.emit('error_msg', 'Room not found! Please wait for host to create room.');
-
-    socket.join(roomId);
-    if (!room.players) room.players = {};
-    room.players[socket.id] = { id: socket.id, name, score: 0, totalTime: 0 };
-
-    socket.emit('joined_successfully', { roomId, name, mode: room.mode });
-    io.to(roomId).emit('player_list_update', Object.values(room.players));
-  });
-
-  socket.on('create_teacher_room', async ({ roomId, category, mode, chapterId }) => {
-    socket.join(roomId);
-
-    let fetchedQuestions = [];
-
-    if (chapterId) {
-      fetchedQuestions = await Question.find({ chapterId });
-    }
-    if (fetchedQuestions.length === 0) {
-      fetchedQuestions = await Question.find({ category });
-    }
-    if (fetchedQuestions.length === 0) {
-      fetchedQuestions = await Question.find({ category: 'default' });
-    }
-
-    let chapterText = "Please read the assigned material carefully before the assessment begins.";
-    if (chapterId) {
-      const foundChapter = await Chapter.findOne({ chapterId });
-      if (foundChapter) {
-        chapterText = foundChapter.content;
-      }
-    }
-
-    // Determine Host URL safely and clean trailing slashes to prevent double //
-    const reqHost = socket.handshake.headers.host;
-    const protocol = socket.handshake.headers['x-forwarded-proto'] || 'http';
-    const rawBaseUrl = process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || (reqHost && !reqHost.includes('localhost') && !reqHost.includes('127.0.0.1') ? `${protocol}://${reqHost}` : `http://${getLocalIpAddress()}:${PORT}`);
-    
-    const cleanBaseUrl = rawBaseUrl.replace(/\/+$/, '');
-    const joinUrl = `${cleanBaseUrl}/participant.html?room=${roomId}&category=${encodeURIComponent(category)}&mode=${mode}&total=${fetchedQuestions.length}`;
-    
-    console.log("Cleaned Participant QR URL:", joinUrl);
-    const qrImage = await QRCode.toDataURL(joinUrl);
-
-    const existingPlayers = rooms[roomId] ? rooms[roomId].players : {};
-
-    rooms[roomId] = {
-      category,
-      mode, 
-      questions: fetchedQuestions,
-      chapterText,
-      currentQuestionIndex: 0,
-      players: existingPlayers, 
-      answers: {},
-      status: 'waiting'
-    };
-
-    socket.emit('room_ready', { qrCode: qrImage, roomId });
-  });
-  
-  socket.on('join_teacher_lobby', ({ roomId, name }) => {
-    const room = rooms[roomId];
-    if (!room) return socket.emit('error_msg', 'Room not found! Please create the room first.');
-
-    socket.join(roomId);
-    if (!room.players) room.players = {};
-    room.players[socket.id] = { id: socket.id, name, score: 0, totalTime: 0 };
-
-    io.to(roomId).emit('lobby_update', {
-      players: Object.values(room.players),
-      mode: room.mode,
-      category: room.category
-    });
-  });
-
-  socket.on('start_teacher_quiz', async (roomId) => {
-    let room = rooms[roomId];
-    if (!room) return;
-
-    if (!room.questions || room.questions.length === 0) {
-      room.questions = await Question.find({ category: room.category || 'default' });
-      if (room.questions.length === 0) {
-        room.questions = await Question.find({ category: 'default' });
-      }
-    }
-
-    if (room.mode === 'chapter_rapid' || room.mode === 'chapter_paper') {
-      room.status = 'reading';
-      io.to(roomId).emit('start_reading_phase', {
-        chapterText: room.chapterText,
-        readingTime: 300 
-      });
-
-      setTimeout(() => {
-        beginActualQuiz(roomId);
-      }, 300000);
-    } else {
-      beginActualQuiz(roomId);
-    }
-  });
-
-  function beginActualQuiz(roomId) {
-    let room = rooms[roomId];
-    if (!room || room.status === 'active') return;
-
-    room.status = 'active';
-    io.to(roomId).emit('quiz_started', { mode: room.mode, questions: room.questions });
-
-    if (room.mode === 'rapid' || room.mode === 'chapter_rapid') {
-      room.currentQuestionIndex = 0;
-      runRapidFireQuestion(roomId);
-    } else if (room.mode === 'paper' || room.mode === 'chapter_paper') {
-      const formattedQuestions = room.questions.map(q => ({
-        question: q.question || q.questionText,
-        options: q.options,
-        answer: q.answer !== undefined ? q.answer : q.correctAnswer
-      }));
-
-      io.to(roomId).emit('display_paper_quiz', {
-        questions: formattedQuestions,
-        totalQuestions: room.questions.length
-      });
-    }
-  }
-
-  socket.on('submit_rapid_answer', ({ roomId, optionIndex }) => {
-    const room = rooms[roomId];
-    if (!room || !room.players[socket.id]) return;
-
-    if (answeredParticipants.has(socket.id)) return;
-    answeredParticipants.add(socket.id);
-
-    const currentQ = room.questions[room.currentQuestionIndex - 1];
-    if (!currentQ) return;
-
-    const correctAnswer = currentQ.answer !== undefined ? currentQ.answer : currentQ.correctAnswer;
-    const isCorrect = optionIndex === correctAnswer;
-
-    const elapsedSeconds = Math.floor((Date.now() - (room.currentQuestionStartTime || Date.now())) / 1000);
-    room.players[socket.id].totalTime = (room.players[socket.id].totalTime || 0) + elapsedSeconds;
-
-    let earnedPoints = 0;
-    if (isCorrect) {
-      if (elapsedSeconds <= 10) earnedPoints = 15;
-      else if (elapsedSeconds <= 15) earnedPoints = 10;
-      else earnedPoints = 5;
-      room.players[socket.id].score += earnedPoints;
-    } else {
-      earnedPoints = -5;
-      room.players[socket.id].score -= 5;
-    }
-
-    socket.emit('answer_feedback', { 
-      correct: isCorrect, 
-      score: room.players[socket.id].score,
-      earned: earnedPoints 
-    });
-    
-    io.to(roomId).emit('teacher_leaderboard_update', getSortedLeaderboard(room));
-
-    const totalPlayers = Object.keys(room.players).length;
-    if (totalPlayers > 0 && answeredParticipants.size >= totalPlayers) {
-      if (questionTimer) clearInterval(questionTimer);
-      setTimeout(() => {
-        runRapidFireQuestion(roomId);
-      }, 5000);
-    }
-  });
-
-socket.on('submit_paper_answers', ({ roomId, answers, timeTaken }) => {
-    const room = rooms[roomId];
-    if (!room || !room.players[socket.id]) return;
-
-    let score = 0;
-    room.questions.forEach((q, index) => {
-      const correctAnswer = q.answer !== undefined ? q.answer : q.correctAnswer;
-      if (answers[index] === correctAnswer) {
-        score += 15;
-      }
-    });
-
-    room.players[socket.id].score = score;
-    room.players[socket.id].totalTime = timeTaken || 0; // Save actual time taken
-
-    io.to(roomId).emit('lobby_update', { players: Object.values(room.players) });
-    io.to(roomId).emit('teacher_leaderboard_update', getSortedLeaderboard(room));
-    socket.emit('paper_submitted_success', { 
-      score, 
-      total: room.questions.length, 
-      timeTaken: room.players[socket.id].totalTime 
-    });
-  });  
-}); 
 function runRapidFireQuestion(roomId) {
   const room = rooms[roomId];
   if (!room || room.status !== 'active') return;
 
-  answeredParticipants.clear();
-  
-  if (room.currentQuestionIndex >= room.questions.length) {
-    if (questionTimer) clearInterval(questionTimer);
+  clearRoomTimers(room);
+  room.answeredParticipants = new Set();
+
+  if (!room.questions || room.currentQuestionIndex >= room.questions.length) {
     const finalLeaderboard = getSortedLeaderboard(room);
     io.to(roomId).emit('teacher_leaderboard_update', finalLeaderboard);
     io.to(roomId).emit('participant_final_results', finalLeaderboard);
@@ -539,21 +429,292 @@ function runRapidFireQuestion(roomId) {
   });
 
   let timeLeft = 20;
-  if (questionTimer) clearInterval(questionTimer);
+  io.to(roomId).emit('timer_tick', timeLeft);
 
-  questionTimer = setInterval(() => {
+  room.questionTimer = setInterval(() => {
+    const activeRoom = rooms[roomId];
+    if (!activeRoom || activeRoom.status !== 'active') {
+      if (activeRoom && activeRoom.questionTimer) {
+        clearInterval(activeRoom.questionTimer);
+        activeRoom.questionTimer = null;
+      }
+      return;
+    }
+
     timeLeft--;
     io.to(roomId).emit('timer_tick', timeLeft);
 
     if (timeLeft <= 0) {
-      clearInterval(questionTimer);
-      io.to(roomId).emit('teacher_leaderboard_update', getSortedLeaderboard(room));
-      setTimeout(() => {
+      clearRoomTimers(activeRoom);
+      io.to(roomId).emit('teacher_leaderboard_update', getSortedLeaderboard(activeRoom, { activeOnly: true }));
+      activeRoom.nextQuestionTimeout = setTimeout(() => {
         runRapidFireQuestion(roomId);
       }, 3000);
     }
   }, 1000);
 }
+
+function beginActualQuiz(roomId) {
+  const room = rooms[roomId];
+  if (!room || room.status === 'active') return;
+
+  clearRoomTimers(room);
+  room.status = 'active';
+  io.to(roomId).emit('quiz_started', { mode: room.mode, questions: room.questions });
+
+  if (room.mode === 'rapid' || room.mode === 'chapter_rapid') {
+    room.currentQuestionIndex = 0;
+    runRapidFireQuestion(roomId);
+  } else if (room.mode === 'paper' || room.mode === 'chapter_paper') {
+    const formattedQuestions = (room.questions || []).map(q => ({
+      question: q.question || q.questionText,
+      options: q.options,
+      answer: q.answer !== undefined ? q.answer : q.correctAnswer
+    }));
+
+    io.to(roomId).emit('display_paper_quiz', {
+      questions: formattedQuestions,
+      totalQuestions: (room.questions || []).length
+    });
+  }
+}
+
+io.on('connection', (socket) => {
+  socket.on('join_room', ({ roomId, name }) => {
+    const room = attachPlayerToRoom(socket, roomId, name);
+    if (!room) return socket.emit('error_msg', 'Room not found! Please wait for host to create room.');
+
+    const activePlayers = getActivePlayersList(room);
+    socket.emit('joined_successfully', { roomId, name, mode: room.mode });
+    io.to(roomId).emit('player_list_update', activePlayers);
+  });
+
+  socket.on('create_teacher_room', async ({ roomId, category, mode, chapterId }) => {
+    if (rooms[roomId]) {
+      clearRoomTimers(rooms[roomId]);
+      clearRoomDisconnectTimers(rooms[roomId]);
+    }
+
+    socket.join(roomId);
+
+    let fetchedQuestions = [];
+
+    if (chapterId) {
+      fetchedQuestions = await Question.find({ chapterId });
+    }
+    if (fetchedQuestions.length === 0) {
+      fetchedQuestions = await Question.find({ category });
+    }
+    if (fetchedQuestions.length === 0) {
+      fetchedQuestions = await Question.find({ category: 'default' });
+    }
+
+    let chapterText = 'Please read the assigned material carefully before the assessment begins.';
+    if (chapterId) {
+      const foundChapter = await Chapter.findOne({ chapterId });
+      if (foundChapter) {
+        chapterText = foundChapter.content;
+      }
+    }
+
+    const reqHost = socket.handshake.headers.host;
+    const protocol = socket.handshake.headers['x-forwarded-proto'] || 'http';
+    const rawBaseUrl = process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || (reqHost && !reqHost.includes('localhost') && !reqHost.includes('127.0.0.1') ? `${protocol}://${reqHost}` : `http://${getLocalIpAddress()}:${PORT}`);
+
+    const cleanBaseUrl = rawBaseUrl.replace(/\/+$/, '');
+    const joinUrl = `${cleanBaseUrl}/participant.html?room=${roomId}&category=${encodeURIComponent(category)}&mode=${mode}&total=${fetchedQuestions.length}`;
+
+    console.log('Cleaned Participant QR URL:', joinUrl);
+    const qrImage = await QRCode.toDataURL(joinUrl);
+
+    rooms[roomId] = {
+      category,
+      mode,
+      questions: fetchedQuestions,
+      chapterText,
+      currentQuestionIndex: 0,
+      players: {},
+      disconnectTimers: {},
+      answers: {},
+      answeredParticipants: new Set(),
+      questionTimer: null,
+      nextQuestionTimeout: null,
+      readingTimeout: null,
+      status: 'waiting'
+    };
+
+    socket.emit('room_ready', { qrCode: qrImage, roomId });
+  });
+
+  socket.on('join_teacher_lobby', ({ roomId, name }) => {
+    const room = attachPlayerToRoom(socket, roomId, name);
+    if (!room) return socket.emit('error_msg', 'Room not found! Please create the room first.');
+
+    const activePlayers = getActivePlayersList(room);
+    socket.emit('joined_successfully', { roomId, name, mode: room.mode });
+
+    io.to(roomId).emit('lobby_update', {
+      players: activePlayers,
+      mode: room.mode,
+      category: room.category,
+      totalQuestions: room.questions ? room.questions.length : 0
+    });
+
+    if (room.status === 'reading' && (room.mode === 'chapter_rapid' || room.mode === 'chapter_paper')) {
+      socket.emit('start_reading_phase', {
+        chapterText: room.chapterText,
+        readingTime: 300
+      });
+    }
+  });
+
+  socket.on('start_teacher_quiz', async (roomId) => {
+    const room = rooms[roomId];
+    if (!room) return;
+
+    clearRoomTimers(room);
+
+    if (!room.questions || room.questions.length === 0) {
+      room.questions = await Question.find({ category: room.category || 'default' });
+      if (room.questions.length === 0) {
+        room.questions = await Question.find({ category: 'default' });
+      }
+    }
+
+    if (room.mode === 'chapter_rapid' || room.mode === 'chapter_paper') {
+      room.status = 'reading';
+      io.to(roomId).emit('start_reading_phase', {
+        chapterText: room.chapterText,
+        readingTime: 300
+      });
+
+      room.readingTimeout = setTimeout(() => {
+        beginActualQuiz(roomId);
+      }, 300000);
+    } else {
+      beginActualQuiz(roomId);
+    }
+  });
+
+  socket.on('submit_rapid_answer', ({ roomId, optionIndex }) => {
+    const room = rooms[roomId];
+    if (!room || room.status !== 'active' || !room.players || !room.players[socket.id]) return;
+    if (!room.answeredParticipants) room.answeredParticipants = new Set();
+
+    if (room.answeredParticipants.has(socket.id)) return;
+    room.answeredParticipants.add(socket.id);
+
+    const currentQ = room.questions && room.questions[room.currentQuestionIndex - 1];
+    if (!currentQ) return;
+
+    const correctAnswer = currentQ.answer !== undefined ? currentQ.answer : currentQ.correctAnswer;
+    const isCorrect = optionIndex === correctAnswer;
+
+    const elapsedSeconds = Math.max(
+      0,
+      Math.floor((Date.now() - (room.currentQuestionStartTime || Date.now())) / 1000)
+    );
+    room.players[socket.id].totalTime = (room.players[socket.id].totalTime || 0) + elapsedSeconds;
+
+    let earnedPoints = 0;
+    if (isCorrect) {
+      if (elapsedSeconds <= 10) earnedPoints = 15;
+      else if (elapsedSeconds <= 15) earnedPoints = 10;
+      else earnedPoints = 5;
+      room.players[socket.id].score += earnedPoints;
+    } else {
+      earnedPoints = -5;
+      room.players[socket.id].score -= 5;
+    }
+
+    socket.emit('answer_feedback', {
+      correct: isCorrect,
+      score: room.players[socket.id].score,
+      earned: earnedPoints
+    });
+
+    io.to(roomId).emit('teacher_leaderboard_update', getSortedLeaderboard(room, { activeOnly: true }));
+
+    const activePlayersCount = getActivePlayersList(room).length;
+    if (activePlayersCount > 0 && room.answeredParticipants.size >= activePlayersCount) {
+      clearRoomTimers(room);
+      room.nextQuestionTimeout = setTimeout(() => {
+        runRapidFireQuestion(roomId);
+      }, 5000);
+    }
+  });
+
+  socket.on('submit_paper_answers', ({ roomId, answers, timeTaken }) => {
+    const room = rooms[roomId];
+    if (!room || !room.players || !room.players[socket.id]) return;
+
+    let score = 0;
+    (room.questions || []).forEach((q, index) => {
+      const correctAnswer = q.answer !== undefined ? q.answer : q.correctAnswer;
+      if (answers && answers[index] === correctAnswer) {
+        score += 15;
+      }
+    });
+
+    room.players[socket.id].score = score;
+    room.players[socket.id].totalTime = timeTaken || 0;
+
+    const activePlayers = getActivePlayersList(room);
+    io.to(roomId).emit('lobby_update', { players: activePlayers });
+    io.to(roomId).emit('teacher_leaderboard_update', getSortedLeaderboard(room, { activeOnly: true }));
+    socket.emit('paper_submitted_success', {
+      score,
+      total: (room.questions || []).length,
+      timeTaken: room.players[socket.id].totalTime
+    });
+  });
+
+  socket.on('disconnect', (reason) => {
+    console.log(`Socket ${socket.id} disconnected. Reason: ${reason}`);
+
+    for (const roomId of Object.keys(rooms)) {
+      const room = rooms[roomId];
+      if (!room || !room.players || !room.players[socket.id]) continue;
+
+      room.players[socket.id].disconnected = true;
+      if (!room.disconnectTimers) room.disconnectTimers = {};
+
+      if (room.disconnectTimers[socket.id]) {
+        clearTimeout(room.disconnectTimers[socket.id]);
+      }
+
+      room.disconnectTimers[socket.id] = setTimeout(() => {
+        const currentRoom = rooms[roomId];
+        if (!currentRoom || !currentRoom.players || !currentRoom.players[socket.id]) return;
+
+        delete currentRoom.players[socket.id];
+        delete currentRoom.disconnectTimers[socket.id];
+        if (currentRoom.answeredParticipants) {
+          currentRoom.answeredParticipants.delete(socket.id);
+        }
+
+        const activePlayers = getActivePlayersList(currentRoom);
+        io.to(roomId).emit('player_list_update', activePlayers);
+        io.to(roomId).emit('lobby_update', {
+          players: activePlayers,
+          mode: currentRoom.mode,
+          category: currentRoom.category,
+          totalQuestions: currentRoom.questions ? currentRoom.questions.length : 0
+        });
+
+        if (currentRoom.status === 'active' && (currentRoom.mode === 'rapid' || currentRoom.mode === 'chapter_rapid')) {
+          const totalActive = activePlayers.length;
+          if (totalActive > 0 && currentRoom.answeredParticipants && currentRoom.answeredParticipants.size >= totalActive) {
+            clearRoomTimers(currentRoom);
+            currentRoom.nextQuestionTimeout = setTimeout(() => {
+              runRapidFireQuestion(roomId);
+            }, 2000);
+          }
+        }
+      }, DISCONNECT_GRACE_MS);
+    }
+  });
+});
 
 // Admin Seeder
 async function seedAdminUser() {
@@ -581,7 +742,7 @@ mongoose.connect(process.env.MONGODB_URI)
   .then(() => {
     console.log('Successfully connected to MongoDB Atlas.');
     seedAdminUser();
-    
+
     server.listen(PORT, HOST, () => {
       const localIP = getLocalIpAddress();
       console.log('----------------------------------------------------');

@@ -10,6 +10,14 @@ git push origin main		Push to your GitHub repository
 https://universe-quiz.onrender.com/public/images/celebration.gif
 
 
+
+*********password************
+
+QUIZ -> admin123
+Competition -> admin : adminpassword
+Universe -> admin : $uccess1
+
+
 **************delete table content fully*********
 
 node -e "const mongoose = require('mongoose'); require('dotenv').config({ path: 'atlas-credentials.env' }); mongoose.connect(process.env.MONGODB_URI).then(async () => { await mongoose.connection.collection('chapters').deleteMany({}); console.log('Chapters cleared!'); process.exit(0); });"
