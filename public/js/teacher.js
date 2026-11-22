@@ -1,17 +1,14 @@
 // --- Teacher Dashboard & Socket Room Management Script ---
 
-
-// Example snippet to include inside your teacher.js on load
 async function loadTeacherData() {
   try {
     const response = await fetch('/api/current-user');
     const data = await response.json();
-    
+
     if (data.success && data.user) {
       const assignedTopics = data.user.assignedTopics || ['default'];
-      
-      // Populate your teacher dashboard topic dropdown or list here
-      const topicSelect = document.getElementById('topicSelect'); // update with your actual element ID
+
+      const topicSelect = document.getElementById('topicSelect');
       if (topicSelect) {
         topicSelect.innerHTML = '';
         assignedTopics.forEach(topic => {
@@ -27,9 +24,7 @@ async function loadTeacherData() {
   }
 }
 
-// Call this when the teacher dashboard loads
 document.addEventListener('DOMContentLoaded', loadTeacherData);
-
 
 // Fetch latest user details from backend to ensure assigned topics are always up to date
 async function refreshTeacherProfile() {
@@ -44,7 +39,7 @@ async function refreshTeacherProfile() {
       if (freshUser) {
         currentUser.assignedTopics = freshUser.assignedTopics || ['default'];
         localStorage.setItem('currentUser', JSON.stringify(currentUser));
-        
+
         if (typeof initTeacherDashboard === 'function') {
           initTeacherDashboard(currentUser);
         }
@@ -53,6 +48,26 @@ async function refreshTeacherProfile() {
   } catch (err) {
     console.error('Failed to refresh teacher profile:', err);
   }
+}
+
+function showRoomWarning(msg, anchorBtn = null) {
+  const lobbyCard = document.getElementById('teacher-lobby-card');
+  if (lobbyCard) lobbyCard.classList.add('hidden');
+
+  let warnEl = document.getElementById('room-mcq-warning');
+  if (!warnEl && anchorBtn && anchorBtn.parentNode) {
+    warnEl = document.createElement('p');
+    warnEl.id = 'room-mcq-warning';
+    warnEl.className = 'text-xs text-rose-400 font-medium mt-2';
+    anchorBtn.parentNode.appendChild(warnEl);
+  }
+  if (warnEl) warnEl.textContent = msg;
+  alert(msg);
+}
+
+function clearRoomWarning() {
+  const warnEl = document.getElementById('room-mcq-warning');
+  if (warnEl) warnEl.textContent = '';
 }
 
 // Global Teacher Dashboard Initialization (Restricted to assigned topics only)
@@ -82,16 +97,20 @@ window.initTeacherDashboard = function(user) {
   if (modalChapterTopic) {
     modalChapterTopic.innerHTML = topics.map(t => `<option value="${t}">${t}</option>`).join('');
   }
-  
+
   // 4. Restrict question modal topic dropdown as well
   const modalQuestionTopic = document.getElementById('modal-question-topic');
   if (modalQuestionTopic) {
     modalQuestionTopic.innerHTML = topics.map(t => `<option value="${t}">${t}</option>`).join('');
   }
+
+  const modeSelect = document.getElementById('teacher-mode-select');
+  if (modeSelect && modeSelect.value.startsWith('chapter_') && topicSelect && topicSelect.value) {
+    updateChapterDropdownForSession(topicSelect.value);
+  }
 };
 
 document.addEventListener('DOMContentLoaded', () => {
-  // Refresh profile details on load to secure latest assigned topics
   refreshTeacherProfile();
 
   const createRoomBtn = document.getElementById('create-room-btn');
@@ -99,31 +118,68 @@ document.addEventListener('DOMContentLoaded', () => {
     const newBtn = createRoomBtn.cloneNode(true);
     createRoomBtn.parentNode.replaceChild(newBtn, createRoomBtn);
 
-    newBtn.addEventListener('click', () => {
+    newBtn.addEventListener('click', async () => {
+      clearRoomWarning();
+
       const topicSelect = document.getElementById('teacher-topic-select');
       const selectedTopic = topicSelect ? topicSelect.value : 'default';
       const selectedMode = document.getElementById('teacher-mode-select').value;
-      window.currentRoomId = 'room_' + Math.random().toString(36).substring(2, 8);
+      const isChapterMode = selectedMode.startsWith('chapter_');
+      const selectedChapter = isChapterMode
+        ? (document.getElementById('teacher-chapter-select')?.value || '')
+        : null;
 
-      document.getElementById('teacher-lobby-card').classList.remove('hidden');
-      document.getElementById('qr-code-section').classList.remove('hidden');
-      document.getElementById('start-quiz-session-btn').classList.remove('hidden');
-      document.getElementById('lobby-qr-img').src = '';
-      document.getElementById('lobby-student-count').textContent = '0';
-      document.getElementById('lobby-student-list').innerHTML = '';
-
-      if (typeof socket === 'undefined') {
-        window.socket = io();
+      if (isChapterMode && !selectedChapter) {
+        showRoomWarning(
+          'MCQ assessment is not available: no chapter is selected for this topic. Please add a chapter and create MCQ assessment before launching the QR.',
+          newBtn
+        );
+        return;
       }
 
-      const selectedChapter = document.getElementById('teacher-chapter-select')?.value || null;
+      try {
+        const res = await fetch(`/api/topics/${encodeURIComponent(selectedTopic)}/questions`);
+        const data = await res.json();
+        const topicQuestions = data.success && Array.isArray(data.questions) ? data.questions : [];
 
-      socket.emit('create_teacher_room', { 
-        roomId: window.currentRoomId, 
-        category: selectedTopic, 
-        mode: selectedMode,
-        chapterId: selectedMode.startsWith('chapter_') ? selectedChapter : null
-      });
+        const matchingQuestions = isChapterMode && selectedChapter
+          ? topicQuestions.filter(q => q.chapterId === selectedChapter)
+          : topicQuestions;
+
+        if (!matchingQuestions || matchingQuestions.length === 0) {
+          showRoomWarning(
+            'MCQ assessment is not available. Please create MCQ assessment before launching the QR.',
+            newBtn
+          );
+          return;
+        }
+
+        window.currentRoomId = 'room_' + Math.random().toString(36).substring(2, 8);
+
+        document.getElementById('teacher-lobby-card').classList.remove('hidden');
+        document.getElementById('qr-code-section').classList.remove('hidden');
+        document.getElementById('start-quiz-session-btn').classList.remove('hidden');
+        document.getElementById('lobby-qr-img').src = '';
+        document.getElementById('lobby-student-count').textContent = '0';
+        document.getElementById('lobby-student-list').innerHTML = '';
+
+        if (typeof socket === 'undefined') {
+          window.socket = io();
+        }
+
+        socket.emit('create_teacher_room', {
+          roomId: window.currentRoomId,
+          category: selectedTopic,
+          mode: selectedMode,
+          chapterId: selectedChapter
+        });
+      } catch (err) {
+        console.error('Failed to check MCQ assessment availability:', err);
+        showRoomWarning(
+          'Unable to verify MCQ assessment availability. Please try again.',
+          newBtn
+        );
+      }
     });
   }
 
@@ -158,7 +214,7 @@ document.addEventListener('DOMContentLoaded', () => {
         <h3 class="text-xs font-semibold text-white flex items-center gap-1.5">
           <span>📁 Bulk Upload Questions (Excel .xlsx)</span>
         </h3>
-        <p class="text-[10px] text-slate-400 mt-0.5">Columns required: <code class="text-purple-300">question, option1, option2, option3, option4, answer (0-3)</code></p>
+        <p class="text-[10px] text-slate-400 mt-0.5">Columns required: <code class="text-purple-300">question, option1, option2, option3, option4, answer (0-3)</code> (requires a chapter on the selected topic)</p>
       </div>
       <div class="flex items-center gap-2 w-full md:w-auto">
         <input type="file" id="bulk-file-input" accept=".xlsx, .xls" class="text-xs text-slate-400 file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-purple-600 file:text-white hover:file:bg-purple-500 cursor-pointer" />
@@ -167,7 +223,7 @@ document.addEventListener('DOMContentLoaded', () => {
         </button>
       </div>
     `;
-    
+
     const tableWrapper = questionManagerCard.querySelector('.rounded-2xl.border');
     if (tableWrapper) {
       questionManagerCard.insertBefore(bulkDiv, tableWrapper);
@@ -185,10 +241,22 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
 
-      const formData = new FormData();
-      formData.append('file', fileInput.files[0]);
-
       try {
+        const chapRes = await fetch(`/api/chapters?topic=${encodeURIComponent(topic)}`);
+        const chapData = await chapRes.json();
+        const topicChapters = chapData.success
+          ? chapData.chapters.filter(c => c.topic === topic)
+          : [];
+
+        if (topicChapters.length === 0) {
+          alert('No chapters available for this topic. Please add a chapter first before uploading MCQs.');
+          return;
+        }
+
+        const formData = new FormData();
+        formData.append('file', fileInput.files[0]);
+        formData.append('chapterId', topicChapters[0].chapterId);
+
         const res = await fetch(`/api/topics/${encodeURIComponent(topic)}/bulk-upload`, {
           method: 'POST',
           body: formData
@@ -211,7 +279,15 @@ document.addEventListener('DOMContentLoaded', () => {
   // Socket listeners for teacher room & lobby updates
   setTimeout(() => {
     if (typeof socket !== 'undefined') {
+      socket.on('room_blocked', ({ message }) => {
+        showRoomWarning(
+          message || 'MCQ assessment is not available. Please create MCQ assessment before launching the QR.',
+          document.getElementById('create-room-btn')
+        );
+      });
+
       socket.on('room_ready', ({ qrCode, roomId }) => {
+        clearRoomWarning();
         const qrImg = document.getElementById('lobby-qr-img');
         const lobbyCard = document.getElementById('teacher-lobby-card');
         if (qrImg) qrImg.src = qrCode;
@@ -223,7 +299,7 @@ document.addEventListener('DOMContentLoaded', () => {
       socket.on('lobby_update', ({ players }) => {
         const countEl = document.getElementById('lobby-student-count');
         if (countEl) countEl.textContent = players.length;
-        
+
         const list = document.getElementById('lobby-student-list');
         if (list) {
           list.innerHTML = '';
@@ -251,7 +327,7 @@ document.addEventListener('DOMContentLoaded', () => {
         window.latestLeaderboard = leaderboard;
         const countEl = document.getElementById('lobby-student-count');
         if (countEl) countEl.textContent = leaderboard.length;
-        
+
         const list = document.getElementById('lobby-student-list');
         if (list) {
           list.innerHTML = '';
@@ -259,7 +335,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (b.score !== a.score) return b.score - a.score;
             return (a.totalTime || 0) - (b.totalTime || 0);
           });
-          
+
           sortedPlayers.forEach((p, index) => {
             let rankIcon = `#${index + 1}`;
             if (index === 0) rankIcon = '🥇';
@@ -295,7 +371,7 @@ document.addEventListener('DOMContentLoaded', () => {
     startQuizSessionBtn.addEventListener('click', () => {
       if (window.currentRoomId && typeof socket !== 'undefined') {
         socket.emit('start_teacher_quiz', window.currentRoomId);
-        
+
         const qrSection = document.getElementById('qr-code-section');
         if (qrSection) qrSection.classList.add('hidden');
 
@@ -314,8 +390,13 @@ document.addEventListener('DOMContentLoaded', () => {
       const topicSelect = document.getElementById('modal-question-topic');
       const topic = topicSelect ? topicSelect.value : (document.getElementById('teacher-manage-topic-select')?.value || 'default');
       const chapterSelect = document.getElementById('modal-question-chapter');
-      const chapterId = chapterSelect ? (chapterSelect.value || null) : null;
-      
+      const chapterId = chapterSelect ? chapterSelect.value : '';
+
+      if (!id && !chapterId) {
+        alert('Please select a chapter for this topic before adding an MCQ. Add a chapter first if none exists.');
+        return;
+      }
+
       const questionText = document.getElementById('modal-question-text').value;
       const options = [
         document.getElementById('modal-option-0').value,
@@ -323,9 +404,9 @@ document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('modal-option-2').value,
         document.getElementById('modal-option-3').value
       ];
-      const answer = parseInt(document.getElementById('modal-correct-answer').value);
+      const answer = parseInt(document.getElementById('modal-correct-answer').value, 10);
 
-      const payload = { question: questionText, options, answer, category: topic, chapterId };
+      const payload = { question: questionText, options, answer, category: topic, chapterId: chapterId || null };
 
       try {
         const url = id ? `/api/questions/${id}` : `/api/topics/${encodeURIComponent(topic)}/questions`;
@@ -358,6 +439,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   if (modeSelect) {
     modeSelect.addEventListener('change', (e) => {
+      clearRoomWarning();
       const isChapterMode = e.target.value.startsWith('chapter_');
       if (chapterContainer) {
         chapterContainer.classList.toggle('hidden', !isChapterMode);
@@ -370,6 +452,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   if (topicSelect) {
     topicSelect.addEventListener('change', (e) => {
+      clearRoomWarning();
       if (modeSelect && modeSelect.value.startsWith('chapter_')) {
         updateChapterDropdownForSession(e.target.value);
       }
@@ -381,7 +464,7 @@ document.addEventListener('DOMContentLoaded', () => {
     openChapterBtn.onclick = () => {
       document.getElementById('edit-chapter-id').value = '';
       document.getElementById('chapterForm').reset();
-      
+
       const titleEl = document.getElementById('chapter-modal-title');
       if (titleEl) titleEl.textContent = 'Add Chapter';
 
@@ -419,6 +502,9 @@ document.addEventListener('DOMContentLoaded', () => {
         if (data.success) {
           document.getElementById('chapterModal').classList.add('hidden');
           loadChapters();
+          if (topicSelect && topicSelect.value === topic && modeSelect && modeSelect.value.startsWith('chapter_')) {
+            updateChapterDropdownForSession(topic);
+          }
         } else {
           alert(data.message || 'Error saving chapter');
         }
@@ -468,21 +554,17 @@ async function openQuestionModal(question = null) {
   const title = document.getElementById('question-modal-title');
   document.getElementById('edit-question-id').value = question ? (question._id || question.id) : '';
 
-  // Get teacher's assigned topics
   const currentUser = JSON.parse(localStorage.getItem('currentUser') || '{}');
   const topics = currentUser.assignedTopics && currentUser.assignedTopics.length > 0 ? currentUser.assignedTopics : ['default'];
   const currentManageTopic = document.getElementById('teacher-manage-topic-select')?.value || topics[0];
 
-  // Populate topic dropdown
   const topicSelect = document.getElementById('modal-question-topic');
   if (topicSelect) {
     topicSelect.innerHTML = topics.map(t => `<option value="${t}" ${t === (question?.category || currentManageTopic) ? 'selected' : ''}>${t}</option>`).join('');
   }
 
-  // Populate chapter dropdown for selected topic
   await updateChapterDropdownForModal(topicSelect?.value, question?.chapterId);
 
-  // When teacher changes the topic in modal, update chapter choices dynamically
   if (topicSelect) {
     topicSelect.onchange = (e) => updateChapterDropdownForModal(e.target.value);
   }
@@ -499,17 +581,33 @@ async function openQuestionModal(question = null) {
 
 async function updateChapterDropdownForModal(topic, selectedChapterId = '') {
   const chapterSelect = document.getElementById('modal-question-chapter');
+  const submitBtn = document.querySelector('#questionForm button[type="submit"]');
   if (!chapterSelect) return;
 
-  try {
-    const res = await fetch('/api/chapters');
-    const data = await res.json();
-    const chapters = data.success ? data.chapters.filter(c => c.topic === topic) : [];
+  chapterSelect.innerHTML = `<option value="">Loading chapters...</option>`;
+  if (submitBtn) submitBtn.disabled = true;
 
-    chapterSelect.innerHTML = `<option value="">-- General Topic Question --</option>` + 
+  try {
+    const res = await fetch(`/api/chapters?topic=${encodeURIComponent(topic)}`);
+    const data = await res.json();
+    const chapters = data.success
+      ? data.chapters.filter(c => c.topic === topic)
+      : [];
+
+    if (chapters.length === 0) {
+      chapterSelect.innerHTML = `<option value="">No chapters found — add a chapter first</option>`;
+      if (submitBtn) submitBtn.disabled = true;
+      alert('Please add at least one chapter for this topic before uploading/adding MCQs.');
+      return;
+    }
+
+    chapterSelect.innerHTML = `<option value="">-- Select Chapter --</option>` +
       chapters.map(c => `<option value="${c.chapterId}" ${c.chapterId === selectedChapterId ? 'selected' : ''}>${c.title}</option>`).join('');
+
+    if (submitBtn) submitBtn.disabled = false;
   } catch (err) {
     console.error('Failed to load chapters for question modal:', err);
+    chapterSelect.innerHTML = `<option value="">Error loading chapters</option>`;
   }
 }
 
@@ -543,7 +641,7 @@ function showTeacherPodiumModal(leaderboard) {
     if (b.score !== a.score) return b.score - a.score;
     return (a.totalTime || 0) - (b.totalTime || 0);
   });
-  
+
   const top1 = sorted[0] || { name: 'N/A', score: 0, totalTime: 0 };
   const top2 = sorted[1] || { name: 'N/A', score: 0, totalTime: 0 };
   const top3 = sorted[2] || { name: 'N/A', score: 0, totalTime: 0 };
@@ -554,7 +652,7 @@ function showTeacherPodiumModal(leaderboard) {
   const modalHtml = `
     <div id="podium-celebration-modal" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-md p-4 animate-fade-in">
       <div class="bg-slate-900 border border-purple-500/40 p-8 rounded-3xl w-full max-w-lg shadow-2xl text-center relative overflow-hidden space-y-6">
-        
+
         <div class="absolute -top-24 -left-24 w-48 h-48 bg-purple-600/20 rounded-full blur-3xl pointer-events-none"></div>
 
         <div class="flex justify-center mb-2">
@@ -567,10 +665,10 @@ function showTeacherPodiumModal(leaderboard) {
         </div>
 
         <div class="grid grid-cols-3 gap-3 items-end pt-2">
-          
+
           <!-- 2nd Place -->
           <div class="p-4 rounded-2xl bg-slate-800/60 border border-slate-700 flex flex-col items-center justify-center space-y-1 shadow-md transform -translate-y-2">
-            <span class="text-3xl animate-bounce"><img src="../images/rank-2.png" alt="1st Place" class="w-16 h-16 object-contain mb-1 animate-bounce" /></span>
+            <span class="text-3xl animate-bounce"><img src="../images/rank-2.png" alt="2nd Place" class="w-16 h-16 object-contain mb-1 animate-bounce" /></span>
             <div class="text-[11px] font-semibold text-slate-300 truncate w-full" title="${top2.name}">${top2.name}</div>
             <div class="text-xs font-bold text-slate-200">${top2.score} pts</div>
             <div class="text-[10px] text-slate-400">(${top2.totalTime || 0}s)</div>
@@ -588,7 +686,7 @@ function showTeacherPodiumModal(leaderboard) {
 
           <!-- 3rd Place -->
           <div class="p-4 rounded-2xl bg-slate-800/60 border border-slate-700 flex flex-col items-center justify-center space-y-1 shadow-md">
-            <span class="text-3xl animate-bounce"><img src="../images/rank-3.png" alt="1st Place" class="w-16 h-16 object-contain mb-1 animate-bounce" /></span>
+            <span class="text-3xl animate-bounce"><img src="../images/rank-3.png" alt="3rd Place" class="w-16 h-16 object-contain mb-1 animate-bounce" /></span>
             <div class="text-[11px] font-semibold text-slate-300 truncate w-full" title="${top3.name}">${top3.name}</div>
             <div class="text-xs font-bold text-slate-200">${top3.score} pts</div>
             <div class="text-[10px] text-slate-400">(${top3.totalTime || 0}s)</div>
@@ -610,7 +708,6 @@ function showTeacherPodiumModal(leaderboard) {
 
 // --- Chapter Management Logic ---
 
-// Fetch and load all chapters for teacher's topics
 async function loadChapters() {
   const tbody = document.getElementById('chapters-table-body');
   if (!tbody) return;
@@ -618,13 +715,11 @@ async function loadChapters() {
   try {
     const res = await fetch('/api/chapters');
     const data = await res.json();
-    
-    // Get current teacher's assigned topics
+
     const currentUser = JSON.parse(localStorage.getItem('currentUser') || '{}');
     const allowedTopics = currentUser.assignedTopics || ['default'];
 
     if (data.success && data.chapters.length > 0) {
-      // Filter chapters strictly by teacher's assigned topics
       const myChapters = data.chapters.filter(c => allowedTopics.includes(c.topic));
 
       if (myChapters.length > 0) {
@@ -654,34 +749,43 @@ async function loadChapters() {
   }
 }
 
-// Populate Chapter Dropdown for Quiz Session Configuration
 async function updateChapterDropdownForSession(topic) {
   const chapterSelect = document.getElementById('teacher-chapter-select');
   if (!chapterSelect) return;
 
+  chapterSelect.innerHTML = `<option value="">Loading chapters...</option>`;
+  chapterSelect.value = '';
+
   try {
     const res = await fetch(`/api/chapters?topic=${encodeURIComponent(topic)}`);
     const data = await res.json();
+    const matchingChapters = data.success
+      ? data.chapters.filter(c => c.topic === topic)
+      : [];
 
-    if (data.success && data.chapters.length > 0) {
-      chapterSelect.innerHTML = data.chapters.map(c => `<option value="${c.chapterId}">${c.title}</option>`).join('');
+    if (matchingChapters.length > 0) {
+      chapterSelect.innerHTML = matchingChapters
+        .map(c => `<option value="${c.chapterId}">${c.title}</option>`)
+        .join('');
     } else {
       chapterSelect.innerHTML = `<option value="">No chapters available for this topic</option>`;
+      chapterSelect.value = '';
     }
   } catch (err) {
     console.error('Error fetching chapters for room setup:', err);
+    chapterSelect.innerHTML = `<option value="">Error loading chapters</option>`;
+    chapterSelect.value = '';
   }
 }
 
-// Global modal handling for chapters
 window.editChapter = function(chapter) {
   document.getElementById('edit-chapter-id').value = chapter.chapterId || chapter._id;
   document.getElementById('modal-chapter-title').value = chapter.title;
   document.getElementById('modal-chapter-content').value = chapter.content;
-  
+
   const currentUser = JSON.parse(localStorage.getItem('currentUser') || '{}');
   const topics = currentUser.assignedTopics && currentUser.assignedTopics.length > 0 ? currentUser.assignedTopics : ['default'];
-  
+
   const modalTopicSelect = document.getElementById('modal-chapter-topic');
   if (modalTopicSelect) {
     modalTopicSelect.innerHTML = topics.map(t => `<option value="${t}" ${t === chapter.topic ? 'selected' : ''}>${t}</option>`).join('');
@@ -707,3 +811,4 @@ window.deleteChapter = async function(chapterId) {
     alert('Error deleting chapter');
   }
 };
+

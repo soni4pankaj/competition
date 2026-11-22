@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Quiz Participant | State Bank Academy</title>
+  <title>Quiz Participant | Competition Universe</title>
   <style>
     /* Corporate Login Theme - Pure Inline CSS, No External Dependencies */
     body {
@@ -371,12 +371,17 @@
     const modeParam = urlParams.get('mode');
     const totalParam = urlParams.get('total');
 
+    function isChapterMode(mode) {
+      return mode === 'chapter_rapid' || mode === 'chapter_paper';
+    }
+
     let currentRoomId = '';
     let currentPlayerName = '';
     let hasJoinedOnce = false;
     let selectedBtnRef = null;
+    let lastRenderedRapidQuestionKey = '';
     let roomGameMode = modeParam || 'manual';
-    let isChapterRapidMode = (roomGameMode === 'chapter_rapid');
+    let isChapterVoiceOverMode = isChapterMode(roomGameMode);
     let paperInterval = null;
     let readingInterval = null;
     let paperStartTime = 0;
@@ -438,9 +443,9 @@
       } else if (chapterSentences.length > 0 && currentSentenceIndex > 0 && currentSentenceIndex < chapterSentences.length) {
         toggleVoiceBtn.textContent = `Resume (Part ${currentSentenceIndex + 1}/${chapterSentences.length})`;
       } else if (chapterSentences.length > 0) {
-        toggleVoiceBtn.textContent = 'Start / Replay Voice';
+        toggleVoiceBtn.textContent = 'Play / Replay Voice';
       } else {
-        toggleVoiceBtn.textContent = 'Pause / Resume Voice';
+        toggleVoiceBtn.textContent = 'Play / Pause Voice';
       }
     }
 
@@ -461,11 +466,12 @@
         currentSentenceIndex = 0;
         updateVoiceButtonLabel();
         if (voiceoverStatus) {
-          voiceoverStatus.textContent = '✅ Narration complete (music will start once reading time ends)';
+          voiceoverStatus.textContent = '✅ Narration complete — displaying questions...';
         }
-        if (!isInReadingPhase) {
-          resumeBgMusic();
+        if (isInReadingPhase && isChapterVoiceOverMode && currentRoomId) {
+          socket.emit('chapter_voiceover_finished', { roomId: currentRoomId });
         }
+        finishReadingPhaseAndResumeMusic();
         return;
       }
 
@@ -509,7 +515,7 @@
         isSpeakingChapter = false;
         updateVoiceButtonLabel();
         if (voiceoverStatus) {
-          voiceoverStatus.textContent = `⚠️ Voice paused at part ${safeIndex + 1} — click Resume`;
+          voiceoverStatus.textContent = `⚠️ Voice paused at part ${safeIndex + 1} — click Play`;
         }
         if (!isInReadingPhase) {
           resumeBgMusic();
@@ -577,7 +583,7 @@
       if (voice) utterance.voice = voice;
 
       utterance.onend = () => {
-        if (!isInReadingPhase && !isChapterRapidMode) {
+        if (!isInReadingPhase && !isChapterVoiceOverMode) {
           resumeBgMusic();
         }
       };
@@ -673,10 +679,11 @@
       currentPlayerName = name;
       hasJoinedOnce = true;
 
-      if (isChapterRapidMode) {
+      if (isChapterVoiceOverMode) {
         pauseBgMusic();
+        const modeLabel = roomGameMode === 'chapter_paper' ? 'Chapter Paper Quiz' : 'Chapter Rapid Fire';
         speakShortPrompt(
-          `Welcome ${name}. You have joined Chapter Rapid Fire. Your chapter will be read aloud when the reading phase starts.`
+          `Welcome ${name}. You have joined ${modeLabel}. Your chapter will be read aloud when the reading phase starts.`
         );
       } else if (bgMusic) {
         bgMusic.volume = 1.0;
@@ -695,8 +702,8 @@
       if (!hasJoinedOnce) return;
       if (data && data.mode) {
         roomGameMode = data.mode;
-        isChapterRapidMode = (data.mode === 'chapter_rapid');
-        if (isChapterRapidMode) pauseBgMusic();
+        isChapterVoiceOverMode = isChapterMode(roomGameMode);
+        if (isChapterVoiceOverMode) pauseBgMusic();
       }
       if (data && data.totalQuestions) {
         const totalCountEl = document.getElementById('total-questions-count');
@@ -712,8 +719,8 @@
       }
       if (mode) {
         roomGameMode = mode;
-        isChapterRapidMode = (mode === 'chapter_rapid');
-        if (isChapterRapidMode) pauseBgMusic();
+        isChapterVoiceOverMode = isChapterMode(roomGameMode);
+        if (isChapterVoiceOverMode) pauseBgMusic();
       }
     });
 
@@ -741,7 +748,7 @@
       chapterSentences = buildChapterSentences(currentPlainChapterText);
       updateVoiceButtonLabel();
 
-      if (isChapterRapidMode && currentPlainChapterText) {
+      if (isChapterVoiceOverMode && currentPlainChapterText) {
         if (voiceoverBar) voiceoverBar.classList.remove('hidden');
         if (!hasSpokenChapterOnReadingStart) {
           hasSpokenChapterOnReadingStart = true;
@@ -800,8 +807,11 @@
     });
 
     socket.on('next_rapid_question', (data) => {
+      const questionKey = `${data.questionIndex}::${data.question}`;
+      const isSameQuestion = (questionKey === lastRenderedRapidQuestionKey) && !questionBox.classList.contains('hidden');
+      lastRenderedRapidQuestionKey = questionKey;
+
       finishReadingPhaseAndResumeMusic();
-      selectedBtnRef = null;
 
       if (paperInterval) clearInterval(paperInterval);
       if (paperTimerContainer) paperTimerContainer.classList.add('hidden');
@@ -815,6 +825,11 @@
 
       if (timerContainer) { timerContainer.style.display = 'flex'; }
 
+      if (isSameQuestion && optionsContainer.children.length > 0) {
+        return;
+      }
+
+      selectedBtnRef = null;
       answerStatus.textContent = '';
       questionText.textContent = `Q${data.questionIndex}/${data.total}: ${data.question}`;
 
@@ -857,6 +872,7 @@
       scoreboardBox.classList.add('hidden');
       questionBox.classList.remove('hidden');
 
+      const safeQuestions = Array.isArray(questions) ? questions : [];
       paperStartTime = Date.now();
 
       if (timerContainer) { timerContainer.style.display = 'none'; }
@@ -865,28 +881,39 @@
         paperTimerContainer.style.display = 'block';
       }
 
-      let paperTimeLeft = Math.max(questions.length * 30, 120);
+      let paperTimeLeft = Math.max(safeQuestions.length * 30, 120);
 
-      if (paperInterval) clearInterval(paperInterval);
+      if (paperInterval) {
+        clearInterval(paperInterval);
+        paperInterval = null;
+      }
+
+      if (paperTimerDisplay) {
+        const initMins = Math.floor(paperTimeLeft / 60);
+        const initSecs = paperTimeLeft % 60;
+        paperTimerDisplay.textContent = `${initMins.toString().padStart(2, '0')}:${initSecs.toString().padStart(2, '0')}`;
+      }
+
       paperInterval = setInterval(() => {
-        const mins = Math.floor(paperTimeLeft / 60);
-        const secs = paperTimeLeft % 60;
+        paperTimeLeft--;
+        const displaySecs = Math.max(0, paperTimeLeft);
+        const mins = Math.floor(displaySecs / 60);
+        const secs = displaySecs % 60;
         if (paperTimerDisplay) {
           paperTimerDisplay.textContent = `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
         }
         if (paperTimeLeft <= 0) {
           clearInterval(paperInterval);
-          alert('Time is up! Automatically submitting your paper.');
-          window.submitPaperAnswers();
+          paperInterval = null;
+          window.submitPaperAnswers(true);
         }
-        paperTimeLeft--;
       }, 1000);
 
-      questionText.innerHTML = `<h3 style="color: #004c8f; text-align: center; margin-bottom: 5px;">📝 Paper Style Exam</h3>`;
+      questionText.innerHTML = `<h3 style="color: #004c8f; text-align: center; margin-bottom: 5px;">📝 Chapter Paper Exam</h3>`;
 
       let htmlContent = '';
-      questions.forEach((q, qIndex) => {
-        const optionsHtml = q.options.map((opt, optIdx) => `
+      safeQuestions.forEach((q, qIndex) => {
+        const optionsHtml = (q.options || []).map((opt, optIdx) => `
           <label style="display: block; margin: 6px 0; cursor: pointer; padding: 8px 12px; background: #ffffff; border-radius: 4px; border: 1px solid #cbd5e1; font-size: 13px;">
             <input type="radio" name="paper-q-${qIndex}" value="${optIdx}" style="margin-right: 8px;"> ${opt}
           </label>
@@ -900,17 +927,20 @@
         `;
       });
 
-      htmlContent += `<button type="button" onclick="submitPaperAnswers()" style="background-color: #16a34a; margin-top: 10px;">Submit Paper</button>`;
+      htmlContent += `<button type="button" onclick="submitPaperAnswers(false)" style="background-color: #16a34a; margin-top: 10px;">Submit Paper</button>`;
       optionsContainer.innerHTML = htmlContent;
 
-      window.submitPaperAnswers = function() {
-        if (paperInterval) clearInterval(paperInterval);
+      window.submitPaperAnswers = function(forceSubmit = false) {
+        if (paperInterval) {
+          clearInterval(paperInterval);
+          paperInterval = null;
+        }
         if (paperTimerContainer) paperTimerContainer.classList.add('hidden');
 
         const userAnswers = {};
         let answeredCount = 0;
 
-        questions.forEach((_, qIndex) => {
+        safeQuestions.forEach((_, qIndex) => {
           const selected = document.querySelector(`input[name="paper-q-${qIndex}"]:checked`);
           if (selected) {
             userAnswers[qIndex] = parseInt(selected.value, 10);
@@ -920,7 +950,7 @@
           }
         });
 
-        if (answeredCount === 0 && !confirm('You have not answered any questions. Do you still want to submit?')) {
+        if (!forceSubmit && answeredCount === 0 && !confirm('You have not answered any questions. Do you still want to submit?')) {
           return;
         }
 
@@ -1037,6 +1067,7 @@
 
     socket.on('participant_final_results', (leaderboard) => {
       isInReadingPhase = false;
+      lastRenderedRapidQuestionKey = '';
       resetChapterVoiceOverState({ resumeMusic: false });
       if (paperInterval) clearInterval(paperInterval);
       if (paperTimerContainer) paperTimerContainer.classList.add('hidden');
@@ -1084,6 +1115,7 @@
 
     socket.on('quiz_ended', () => {
       isInReadingPhase = false;
+      lastRenderedRapidQuestionKey = '';
       resetChapterVoiceOverState({ resumeMusic: false });
       if (paperInterval) clearInterval(paperInterval);
       if (paperTimerContainer) paperTimerContainer.classList.add('hidden');

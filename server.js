@@ -157,6 +157,45 @@ function attachPlayerToRoom(socket, roomId, name) {
   return room;
 }
 
+// Helper: Sync a late-joining or reconnecting participant to current room state
+function syncPlayerToCurrentRoomState(socket, room) {
+  if (!socket || !room) return;
+
+  if (room.status === 'reading' && (room.mode === 'chapter_rapid' || room.mode === 'chapter_paper')) {
+    socket.emit('start_reading_phase', {
+      chapterText: room.chapterText,
+      readingTime: 300
+    });
+    return;
+  }
+
+  if (room.status === 'active') {
+    if (room.mode === 'rapid' || room.mode === 'chapter_rapid') {
+      const idx = room.currentQuestionIndex > 0 ? room.currentQuestionIndex - 1 : 0;
+      const q = room.questions && room.questions[idx];
+      if (q) {
+        socket.emit('next_rapid_question', {
+          questionIndex: idx + 1,
+          total: room.questions.length,
+          question: q.question || q.questionText,
+          options: q.options
+        });
+      }
+    } else if (room.mode === 'paper' || room.mode === 'chapter_paper') {
+      const formattedQuestions = (room.questions || []).map(q => ({
+        question: q.question || q.questionText,
+        options: q.options,
+        answer: q.answer !== undefined ? q.answer : q.correctAnswer
+      }));
+
+      socket.emit('display_paper_quiz', {
+        questions: formattedQuestions,
+        totalQuestions: (room.questions || []).length
+      });
+    }
+  }
+}
+
 // --- AUTHENTICATION GATEKEEPERS ---
 function requireTeacherAuth(req, res, next) {
   if (req.session && req.session.user && (req.session.user.role === 'teacher' || req.session.user.role === 'admin')) {
@@ -314,6 +353,22 @@ app.post('/api/topics/:topicId/questions', async (req, res) => {
   try {
     const { topicId } = req.params;
     const { question, options, answer, category, chapterId } = req.body;
+    const targetCategory = topicId || category || 'default';
+
+    if (!chapterId) {
+      return res.status(400).json({
+        success: false,
+        message: 'A chapter is required before adding an MCQ. Please add and select a chapter first.'
+      });
+    }
+
+    const chapterExists = await Chapter.findOne({ chapterId, topic: targetCategory });
+    if (!chapterExists) {
+      return res.status(400).json({
+        success: false,
+        message: 'Selected chapter does not belong to this topic.'
+      });
+    }
 
     const lastQuestion = await Question.findOne().sort({ id: -1 });
     const newId = lastQuestion ? lastQuestion.id + 1 : 1;
@@ -323,8 +378,8 @@ app.post('/api/topics/:topicId/questions', async (req, res) => {
       question,
       options,
       answer: parseInt(answer, 10),
-      category: topicId || category || 'default',
-      chapterId: chapterId || null
+      category: targetCategory,
+      chapterId
     });
 
     await newQuestion.save();
@@ -345,13 +400,17 @@ app.delete('/api/questions/:id', async (req, res) => {
 
 app.put('/api/questions/:id', async (req, res) => {
   try {
-    const { question, options, answer, category } = req.body;
-    await Question.findByIdAndUpdate(req.params.id, {
+    const { question, options, answer, category, chapterId } = req.body;
+    const updatePayload = {
       question,
       options,
       answer: parseInt(answer, 10),
       category
-    });
+    };
+    if (chapterId) {
+      updatePayload.chapterId = chapterId;
+    }
+    await Question.findByIdAndUpdate(req.params.id, updatePayload);
     res.json({ success: true, message: 'Question updated successfully!' });
   } catch (err) {
     res.status(500).json({ success: false, message: 'Failed to update question' });
@@ -365,6 +424,19 @@ app.post('/api/topics/:topicId/bulk-upload', upload.single('file'), async (req, 
     const { chapterId } = req.body;
     let questionsData = [];
 
+    const topicChapters = await Chapter.find({ topic: topicId });
+    if (!topicChapters || topicChapters.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'No chapters exist for this topic. Please add a chapter first before uploading MCQs.'
+      });
+    }
+
+    const validChapterIds = new Set(topicChapters.map(c => c.chapterId));
+    const fallbackChapterId = chapterId && validChapterIds.has(chapterId)
+      ? chapterId
+      : topicChapters[0].chapterId;
+
     if (req.file) {
       const workbook = XLSX.read(req.file.buffer, { type: 'buffer' });
       const sheetName = workbook.SheetNames[0];
@@ -374,19 +446,26 @@ app.post('/api/topics/:topicId/bulk-upload', upload.single('file'), async (req, 
       const lastQuestion = await Question.findOne().sort({ id: -1 });
       let nextId = lastQuestion ? lastQuestion.id + 1 : 1;
 
-      questionsData = rows.map((row) => ({
-        id: nextId++,
-        question: row.question || row.Question,
-        options: [
-          row.option1 || row.Option1 || '',
-          row.option2 || row.Option2 || '',
-          row.option3 || row.Option3 || '',
-          row.option4 || row.Option4 || ''
-        ],
-        answer: parseInt(row.answer !== undefined ? row.answer : row.Answer, 10),
-        category: topicId,
-        chapterId: row.chapterId || row.ChapterId || chapterId || null
-      }));
+      questionsData = rows.map((row) => {
+        const rowChapter = row.chapterId || row.ChapterId;
+        const resolvedChapterId = rowChapter && validChapterIds.has(rowChapter)
+          ? rowChapter
+          : fallbackChapterId;
+
+        return {
+          id: nextId++,
+          question: row.question || row.Question,
+          options: [
+            row.option1 || row.Option1 || '',
+            row.option2 || row.Option2 || '',
+            row.option3 || row.Option3 || '',
+            row.option4 || row.Option4 || ''
+          ],
+          answer: parseInt(row.answer !== undefined ? row.answer : row.Answer, 10),
+          category: topicId,
+          chapterId: resolvedChapterId
+        };
+      });
     }
 
     if (questionsData.length === 0) {
@@ -487,6 +566,7 @@ io.on('connection', (socket) => {
     const activePlayers = getActivePlayersList(room);
     socket.emit('joined_successfully', { roomId, name, mode: room.mode });
     io.to(roomId).emit('player_list_update', activePlayers);
+    syncPlayerToCurrentRoomState(socket, room);
   });
 
   socket.on('create_teacher_room', async ({ roomId, category, mode, chapterId }) => {
@@ -495,19 +575,21 @@ io.on('connection', (socket) => {
       clearRoomDisconnectTimers(rooms[roomId]);
     }
 
-    socket.join(roomId);
-
     let fetchedQuestions = [];
-
     if (chapterId) {
-      fetchedQuestions = await Question.find({ chapterId });
-    }
-    if (fetchedQuestions.length === 0) {
+      fetchedQuestions = await Question.find({ chapterId, category });
+    } else if (category) {
       fetchedQuestions = await Question.find({ category });
     }
-    if (fetchedQuestions.length === 0) {
-      fetchedQuestions = await Question.find({ category: 'default' });
+
+    if (!fetchedQuestions || fetchedQuestions.length === 0) {
+      socket.emit('room_blocked', {
+        message: 'MCQ assessment is not available. Please create MCQ assessment before launching the QR.'
+      });
+      return;
     }
+
+    socket.join(roomId);
 
     let chapterText = 'Please read the assigned material carefully before the assessment begins.';
     if (chapterId) {
@@ -530,6 +612,7 @@ io.on('connection', (socket) => {
     rooms[roomId] = {
       category,
       mode,
+      chapterId,
       questions: fetchedQuestions,
       chapterText,
       currentQuestionIndex: 0,
@@ -560,12 +643,7 @@ io.on('connection', (socket) => {
       totalQuestions: room.questions ? room.questions.length : 0
     });
 
-    if (room.status === 'reading' && (room.mode === 'chapter_rapid' || room.mode === 'chapter_paper')) {
-      socket.emit('start_reading_phase', {
-        chapterText: room.chapterText,
-        readingTime: 300
-      });
-    }
+    syncPlayerToCurrentRoomState(socket, room);
   });
 
   socket.on('start_teacher_quiz', async (roomId) => {
@@ -575,9 +653,13 @@ io.on('connection', (socket) => {
     clearRoomTimers(room);
 
     if (!room.questions || room.questions.length === 0) {
-      room.questions = await Question.find({ category: room.category || 'default' });
-      if (room.questions.length === 0) {
-        room.questions = await Question.find({ category: 'default' });
+      if (room.chapterId) {
+        room.questions = await Question.find({ chapterId: room.chapterId, category: room.category });
+      } else if (room.category) {
+        room.questions = await Question.find({ category: room.category });
+      }
+      if (!room.questions || room.questions.length === 0) {
+        return;
       }
     }
 
@@ -594,6 +676,17 @@ io.on('connection', (socket) => {
     } else {
       beginActualQuiz(roomId);
     }
+  });
+
+  socket.on('chapter_voiceover_finished', ({ roomId }) => {
+    const room = rooms[roomId];
+    if (!room || room.status !== 'reading') return;
+
+    if (room.readingTimeout) {
+      clearTimeout(room.readingTimeout);
+      room.readingTimeout = null;
+    }
+    beginActualQuiz(roomId);
   });
 
   socket.on('submit_rapid_answer', ({ roomId, optionIndex }) => {
@@ -752,3 +845,5 @@ mongoose.connect(process.env.MONGODB_URI)
     });
   })
   .catch((err) => console.error('MongoDB connection error:', err));
+  
+  
