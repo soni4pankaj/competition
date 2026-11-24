@@ -26,12 +26,27 @@ const io = new Server(server, { cors: { origin: '*' } });
 const upload = multer({ storage: multer.memoryStorage() });
 
 // Middleware & Sessions
+if (!process.env.SESSION_SECRET) {
+  console.error('❌ Missing SESSION_SECRET in environment configuration.');
+  process.exit(1);
+}
+
+if (process.env.NODE_ENV === 'production') {
+  app.set('trust proxy', 1);
+}
+
 app.use(session({
-  secret: process.env.SESSION_SECRET || 'your_super_secret_competition_key',
+  secret: process.env.SESSION_SECRET,
   resave: false,
   saveUninitialized: false,
-  cookie: { secure: false }
+  cookie: {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    maxAge: 1000 * 60 * 60 * 8
+  }
 }));
+
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 app.use('/images', express.static(path.join(__dirname, 'images')));
@@ -812,20 +827,29 @@ io.on('connection', (socket) => {
 // Admin Seeder
 async function seedAdminUser() {
   try {
+    const adminUsername = process.env.ADMIN_USERNAME;
+    const adminPassword = process.env.ADMIN_PASSWORD;
+
+    if (!adminUsername || !adminPassword) {
+      console.warn('⚠️ ADMIN_USERNAME or ADMIN_PASSWORD not set. Skipping initial admin seed.');
+      return;
+    }
+
     const adminExists = await User.findOne({ role: 'admin' });
     if (!adminExists) {
       await User.create({
-        username: 'admin',
-        password: 'adminpassword',
+        username: adminUsername,
+        password: adminPassword, // Hash this once you add bcrypt (see Section 3)
         role: 'admin',
         assignedTopics: ['default', 'banking', 'finance']
       });
-      console.log('✅ Initial Admin created successfully!');
+      console.log('✅ Initial Admin created successfully from environment variables!');
     }
   } catch (err) {
     console.error('Error seeding admin user:', err);
   }
 }
+
 
 // --- INITIALIZE SERVER & DB CONNECTION ONCE ---
 const PORT = process.env.PORT || 4000;
