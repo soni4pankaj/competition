@@ -70,6 +70,85 @@ function clearRoomWarning() {
   if (warnEl) warnEl.textContent = '';
 }
 
+function setExcelStatus(message, tone = 'neutral') {
+  const statusEl = document.getElementById('excel-upload-status');
+  if (!statusEl) return;
+
+  statusEl.textContent = message || '';
+  statusEl.className = 'text-xs';
+  if (tone === 'success') {
+    statusEl.classList.add('text-emerald-400', 'font-medium');
+  } else if (tone === 'error') {
+    statusEl.classList.add('text-rose-400', 'font-medium');
+  } else {
+    statusEl.classList.add('text-slate-400');
+  }
+}
+
+async function populateExcelChapterDropdown(topic) {
+  const chapterSelect = document.getElementById('excel-chapter-select');
+  const fileInput = document.getElementById('excel-file-input');
+  const uploadBtn = document.getElementById('excel-upload-btn');
+
+  if (!chapterSelect) return;
+
+  chapterSelect.innerHTML = '<option value="">-- Select Chapter --</option>';
+  chapterSelect.value = '';
+  if (fileInput) fileInput.value = '';
+  if (fileInput) fileInput.disabled = true;
+  if (uploadBtn) uploadBtn.disabled = true;
+
+  if (!topic) {
+    chapterSelect.disabled = true;
+    setExcelStatus('');
+    return;
+  }
+
+  chapterSelect.disabled = true;
+  setExcelStatus('Loading chapters for selected topic...');
+
+  try {
+    const res = await fetch(`/api/chapters?topic=${encodeURIComponent(topic)}`);
+    const data = await res.json();
+    const chapters = data.success && Array.isArray(data.chapters)
+      ? data.chapters.filter(c => c.topic === topic)
+      : [];
+
+    if (chapters.length === 0) {
+      chapterSelect.innerHTML = '<option value="">-- No Chapters Found (Add Chapter First) --</option>';
+      chapterSelect.disabled = true;
+      setExcelStatus('No chapters found for this topic. Please add a chapter first.', 'error');
+      return;
+    }
+
+    chapterSelect.innerHTML = '<option value="">-- Select Chapter --</option>' +
+      chapters.map(c => `<option value="${c.chapterId}">${c.title}</option>`).join('');
+    chapterSelect.disabled = false;
+    setExcelStatus('Select a chapter to enable Excel file upload.');
+  } catch (err) {
+    console.error('Failed to load chapters for Excel upload:', err);
+    chapterSelect.disabled = true;
+    setExcelStatus('Error loading chapters for selected topic.', 'error');
+  }
+}
+
+function syncExcelUploadState() {
+  const topicSelect = document.getElementById('excel-topic-select');
+  const chapterSelect = document.getElementById('excel-chapter-select');
+  const fileInput = document.getElementById('excel-file-input');
+  const uploadBtn = document.getElementById('excel-upload-btn');
+
+  if (!topicSelect || !chapterSelect || !fileInput || !uploadBtn) return;
+
+  const hasTopic = Boolean(topicSelect.value);
+  const hasChapter = Boolean(chapterSelect.value);
+  const hasFile = Boolean(fileInput.files && fileInput.files.length > 0);
+
+  chapterSelect.disabled = !hasTopic;
+  fileInput.disabled = !(hasTopic && hasChapter);
+  uploadBtn.disabled = !(hasTopic && hasChapter && hasFile);
+}
+
 // Global Teacher Dashboard Initialization (Restricted to assigned topics only)
 window.initTeacherDashboard = function(user) {
   const topics = user && user.assignedTopics && user.assignedTopics.length > 0 ? user.assignedTopics : ['default'];
@@ -92,13 +171,29 @@ window.initTeacherDashboard = function(user) {
     });
   }
 
-  // 3. Update the chapter modal topic selector if present
+  // 3. Populate Gated Excel Upload Topic Select
+  const excelTopicSelect = document.getElementById('excel-topic-select');
+  if (excelTopicSelect) {
+    const previousExcelTopic = excelTopicSelect.value;
+    excelTopicSelect.innerHTML = '<option value="">-- Select Topic --</option>' +
+      topics.map(t => `<option value="${t}">${t}</option>`).join('');
+
+    if (previousExcelTopic && topics.includes(previousExcelTopic)) {
+      excelTopicSelect.value = previousExcelTopic;
+      populateExcelChapterDropdown(previousExcelTopic);
+    } else {
+      excelTopicSelect.value = '';
+      populateExcelChapterDropdown('');
+    }
+  }
+
+  // 4. Update the chapter modal topic selector if present
   const modalChapterTopic = document.getElementById('modal-chapter-topic');
   if (modalChapterTopic) {
     modalChapterTopic.innerHTML = topics.map(t => `<option value="${t}">${t}</option>`).join('');
   }
 
-  // 4. Restrict question modal topic dropdown as well
+  // 5. Restrict question modal topic dropdown as well
   const modalQuestionTopic = document.getElementById('modal-question-topic');
   if (modalQuestionTopic) {
     modalQuestionTopic.innerHTML = topics.map(t => `<option value="${t}">${t}</option>`).join('');
@@ -200,81 +295,92 @@ document.addEventListener('DOMContentLoaded', () => {
     };
   }
 
-  // Inject Bulk Upload UI cleanly if not already present in the DOM
-  const headings = Array.from(document.querySelectorAll('h2'));
-  const managerHeading = headings.find(h => h.textContent.includes('Topic Question Bank Manager'));
-  const questionManagerCard = managerHeading ? managerHeading.closest('.bg-slate-900\\/40') : null;
+  // Gated Excel Bulk Upload Event Bindings (Topic + Chapter required)
+  const excelTopicSelect = document.getElementById('excel-topic-select');
+  const excelChapterSelect = document.getElementById('excel-chapter-select');
+  const excelFileInput = document.getElementById('excel-file-input');
+  const excelUploadBtn = document.getElementById('excel-upload-btn');
 
-  if (questionManagerCard && !document.getElementById('bulk-upload-container')) {
-    const bulkDiv = document.createElement('div');
-    bulkDiv.id = 'bulk-upload-container';
-    bulkDiv.className = 'p-4 rounded-2xl bg-slate-950/40 border border-white/10 flex flex-col md:flex-row items-center justify-between gap-4 mt-4';
-    bulkDiv.innerHTML = `
-      <div>
-        <h3 class="text-xs font-semibold text-white flex items-center gap-1.5">
-          <span>📁 Bulk Upload Questions (Excel .xlsx)</span>
-        </h3>
-        <p class="text-[10px] text-slate-400 mt-0.5">Columns required: <code class="text-purple-300">question, option1, option2, option3, option4, answer (0-3)</code> (requires a chapter on the selected topic)</p>
-      </div>
-      <div class="flex items-center gap-2 w-full md:w-auto">
-        <input type="file" id="bulk-file-input" accept=".xlsx, .xls" class="text-xs text-slate-400 file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-purple-600 file:text-white hover:file:bg-purple-500 cursor-pointer" />
-        <button id="upload-bulk-btn" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow-lg shadow-emerald-600/30 transition-all">
-          Upload Excel
-        </button>
-      </div>
-    `;
+  if (excelTopicSelect) {
+    excelTopicSelect.addEventListener('change', async (e) => {
+      await populateExcelChapterDropdown(e.target.value);
+      syncExcelUploadState();
+    });
+  }
 
-    const tableWrapper = questionManagerCard.querySelector('.rounded-2xl.border');
-    if (tableWrapper) {
-      questionManagerCard.insertBefore(bulkDiv, tableWrapper);
-    } else {
-      questionManagerCard.appendChild(bulkDiv);
-    }
+  if (excelChapterSelect) {
+    excelChapterSelect.addEventListener('change', () => {
+      syncExcelUploadState();
+      if (excelTopicSelect.value && excelChapterSelect.value) {
+        setExcelStatus('Topic and chapter selected. Choose an Excel file to upload.');
+      }
+    });
+  }
 
-    document.getElementById('upload-bulk-btn').addEventListener('click', async () => {
-      const fileInput = document.getElementById('bulk-file-input');
-      const manageTopicSelect = document.getElementById('teacher-manage-topic-select');
-      const topic = manageTopicSelect ? manageTopicSelect.value : 'default';
+  if (excelFileInput) {
+    excelFileInput.addEventListener('change', () => {
+      syncExcelUploadState();
+    });
+  }
 
-      if (!fileInput.files || fileInput.files.length === 0) {
-        alert('Please select an Excel (.xlsx) file first!');
+  if (excelUploadBtn) {
+    excelUploadBtn.addEventListener('click', async () => {
+      const topic = excelTopicSelect ? excelTopicSelect.value : '';
+      const chapterId = excelChapterSelect ? excelChapterSelect.value : '';
+      const file = excelFileInput && excelFileInput.files ? excelFileInput.files[0] : null;
+
+      if (!topic || !chapterId) {
+        setExcelStatus('Please select both a Topic and a Chapter first.', 'error');
+        syncExcelUploadState();
         return;
       }
 
+      if (!file) {
+        setExcelStatus('Please select an Excel file (.xlsx, .xls, or .csv) first.', 'error');
+        syncExcelUploadState();
+        return;
+      }
+
+      const formData = new FormData();
+      formData.append('file', file);
+      formData.append('chapterId', chapterId);
+
+      excelUploadBtn.disabled = true;
+      excelUploadBtn.textContent = 'Uploading...';
+      setExcelStatus(`Uploading MCQs to "${topic}"...`);
+
       try {
-        const chapRes = await fetch(`/api/chapters?topic=${encodeURIComponent(topic)}`);
-        const chapData = await chapRes.json();
-        const topicChapters = chapData.success
-          ? chapData.chapters.filter(c => c.topic === topic)
-          : [];
-
-        if (topicChapters.length === 0) {
-          alert('No chapters available for this topic. Please add a chapter first before uploading MCQs.');
-          return;
-        }
-
-        const formData = new FormData();
-        formData.append('file', fileInput.files[0]);
-        formData.append('chapterId', topicChapters[0].chapterId);
-
         const res = await fetch(`/api/topics/${encodeURIComponent(topic)}/bulk-upload`, {
           method: 'POST',
           body: formData
         });
         const data = await res.json();
 
-        if (data.success) {
-          alert(data.message);
-          fileInput.value = '';
-          loadQuestionsForTopic(topic);
+        if (res.ok && data.success) {
+          setExcelStatus(data.message || 'MCQs uploaded successfully!', 'success');
+          alert(data.message || 'MCQs uploaded successfully!');
+          excelFileInput.value = '';
+
+          const manageTopicSelect = document.getElementById('teacher-manage-topic-select');
+          if (manageTopicSelect && manageTopicSelect.value === topic) {
+            loadQuestionsForTopic(topic);
+          }
         } else {
+          setExcelStatus(data.message || 'Upload failed.', 'error');
           alert(data.message || 'Upload failed');
         }
       } catch (err) {
+        console.error('Error uploading Excel MCQs:', err);
+        setExcelStatus('Error uploading Excel file.', 'error');
         alert('Error uploading file.');
+      } finally {
+        excelUploadBtn.textContent = 'Upload Excel';
+        syncExcelUploadState();
       }
     });
   }
+
+  syncExcelUploadState();
 
   // Socket listeners for teacher room & lobby updates
   setTimeout(() => {
@@ -502,6 +608,12 @@ document.addEventListener('DOMContentLoaded', () => {
         if (data.success) {
           document.getElementById('chapterModal').classList.add('hidden');
           loadChapters();
+
+          const currentExcelTopic = document.getElementById('excel-topic-select')?.value;
+          if (currentExcelTopic && currentExcelTopic === topic) {
+            populateExcelChapterDropdown(topic);
+          }
+
           if (topicSelect && topicSelect.value === topic && modeSelect && modeSelect.value.startsWith('chapter_')) {
             updateChapterDropdownForSession(topic);
           }
@@ -811,4 +923,3 @@ window.deleteChapter = async function(chapterId) {
     alert('Error deleting chapter');
   }
 };
-

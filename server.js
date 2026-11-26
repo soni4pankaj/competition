@@ -432,65 +432,98 @@ app.put('/api/questions/:id', async (req, res) => {
   }
 });
 
-// Bulk Upload Endpoint
+// Replaced Bulk Upload Endpoint: Strictly binds uploaded MCQs to selected Topic + Chapter
 app.post('/api/topics/:topicId/bulk-upload', upload.single('file'), async (req, res) => {
   try {
-    const { topicId } = req.params;
-    const { chapterId } = req.body;
-    let questionsData = [];
+    const topicId = String(req.params.topicId || '').trim();
+    const chapterId = String(req.body.chapterId || '').trim();
 
-    const topicChapters = await Chapter.find({ topic: topicId });
-    if (!topicChapters || topicChapters.length === 0) {
+    if (!topicId || !chapterId) {
       return res.status(400).json({
         success: false,
-        message: 'No chapters exist for this topic. Please add a chapter first before uploading MCQs.'
+        message: 'Both Topic and Chapter must be selected before uploading MCQs.'
       });
     }
 
-    const validChapterIds = new Set(topicChapters.map(c => c.chapterId));
-    const fallbackChapterId = chapterId && validChapterIds.has(chapterId)
-      ? chapterId
-      : topicChapters[0].chapterId;
-
-    if (req.file) {
-      const workbook = XLSX.read(req.file.buffer, { type: 'buffer' });
-      const sheetName = workbook.SheetNames[0];
-      const sheet = workbook.Sheets[sheetName];
-      const rows = XLSX.utils.sheet_to_json(sheet);
-
-      const lastQuestion = await Question.findOne().sort({ id: -1 });
-      let nextId = lastQuestion ? lastQuestion.id + 1 : 1;
-
-      questionsData = rows.map((row) => {
-        const rowChapter = row.chapterId || row.ChapterId;
-        const resolvedChapterId = rowChapter && validChapterIds.has(rowChapter)
-          ? rowChapter
-          : fallbackChapterId;
-
-        return {
-          id: nextId++,
-          question: row.question || row.Question,
-          options: [
-            row.option1 || row.Option1 || '',
-            row.option2 || row.Option2 || '',
-            row.option3 || row.Option3 || '',
-            row.option4 || row.Option4 || ''
-          ],
-          answer: parseInt(row.answer !== undefined ? row.answer : row.Answer, 10),
-          category: topicId,
-          chapterId: resolvedChapterId
-        };
+    if (!req.file) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please choose an Excel file (.xlsx, .xls, or .csv) to upload.'
       });
+    }
+
+    const chapterDoc = await Chapter.findOne({ chapterId, topic: topicId });
+    if (!chapterDoc) {
+      return res.status(400).json({
+        success: false,
+        message: 'Selected chapter does not exist under the selected topic.'
+      });
+    }
+
+    const workbook = XLSX.read(req.file.buffer, { type: 'buffer' });
+    const firstSheetName = workbook.SheetNames[0];
+    const sheet = workbook.Sheets[firstSheetName];
+    const rows = XLSX.utils.sheet_to_json(sheet, { defval: '' });
+
+    if (!Array.isArray(rows) || rows.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'The uploaded Excel sheet is empty.'
+      });
+    }
+
+    const lastQuestion = await Question.findOne().sort({ id: -1 });
+    let nextId = lastQuestion ? lastQuestion.id + 1 : 1;
+
+    const questionsData = [];
+    for (const row of rows) {
+      const questionText = String(row.question || row.Question || '').trim();
+      const options = [
+        String(row.option1 || row.Option1 || '').trim(),
+        String(row.option2 || row.Option2 || '').trim(),
+        String(row.option3 || row.Option3 || '').trim(),
+        String(row.option4 || row.Option4 || '').trim()
+      ];
+      const rawAnswer = row.answer !== undefined && row.answer !== '' ? row.answer : row.Answer;
+      const parsedAnswer = parseInt(rawAnswer, 10);
+
+      const hasAllOptions = options.every(opt => opt.length > 0);
+      const validAnswer = Number.isInteger(parsedAnswer) && parsedAnswer >= 0 && parsedAnswer <= 3;
+
+      if (questionText && hasAllOptions && validAnswer) {
+        questionsData.push({
+          id: nextId++,
+          question: questionText,
+          options,
+          answer: parsedAnswer,
+          category: topicId,
+          chapterId: chapterDoc.chapterId
+        });
+      }
     }
 
     if (questionsData.length === 0) {
-      return res.status(400).json({ success: false, message: 'No valid questions found in uploaded file.' });
+      return res.status(400).json({
+        success: false,
+        message: 'No valid MCQs found. Check columns: question, option1, option2, option3, option4, answer (0-3).'
+      });
     }
 
     await Question.insertMany(questionsData);
-    res.json({ success: true, message: `Successfully uploaded ${questionsData.length} questions!` });
+
+    return res.json({
+      success: true,
+      count: questionsData.length,
+      topic: topicId,
+      chapterId: chapterDoc.chapterId,
+      message: `Successfully uploaded ${questionsData.length} MCQs to "${topicId}" -> "${chapterDoc.title}".`
+    });
   } catch (err) {
-    res.status(500).json({ success: false, message: 'Failed to process bulk upload: ' + err.message });
+    console.error('Bulk upload error:', err);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to process bulk upload: ' + err.message
+    });
   }
 });
 
@@ -839,7 +872,7 @@ async function seedAdminUser() {
     if (!adminExists) {
       await User.create({
         username: adminUsername,
-        password: adminPassword, // Hash this once you add bcrypt (see Section 3)
+        password: adminPassword, // new is C0mp@2026
         role: 'admin',
         assignedTopics: ['default', 'banking', 'finance']
       });
@@ -869,5 +902,3 @@ mongoose.connect(process.env.MONGODB_URI)
     });
   })
   .catch((err) => console.error('MongoDB connection error:', err));
-  
-  
