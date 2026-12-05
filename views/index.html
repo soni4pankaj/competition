@@ -3,19 +3,19 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>NodeQuiz - Portal Authentication</title>
-  
-  <!-- Tailwind CSS CDN -->
-  <script src="https://cdn.tailwindcss.com"></script>
-  
-  <!-- Lucide Icons -->
-  <script src="https://unpkg.com/lucide@latest"></script>
-  
+  <title>Authentication</title>
+
+  <!-- Project Stylesheet (replaces Tailwind CDN) -->
+  <link rel="stylesheet" href="/css/project.css" />
+
   <!-- Socket.io Client -->
   <script src="/socket.io/socket.io.js"></script>
-	<script>
-	  const socket = io();
-	</script>  
+  <script>
+    const socket = io();
+  </script>
+
+  <!-- Project Icons & Helpers (replaces Lucide CDN) -->
+  <script src="/js/project.js" defer></script>
 
   <!-- Modular Frontend Scripts -->
   <script src="/js/topics.js" defer></script>
@@ -24,7 +24,7 @@
   <script src="/js/teacher.js" defer></script>
   <script src="/js/participant.js" defer></script>
 </head>
-<body class="min-h-screen bg-slate-950 text-slate-800 font-sans relative overflow-x-hidden selection:bg-purple-500 selection:text-white">
+<body>
 
   <!-- Dynamic Background Gradients -->
   <div class="fixed inset-0 pointer-events-none z-0 overflow-hidden">
@@ -38,17 +38,17 @@
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
       <div class="flex items-center gap-3">
         <div class="p-2 rounded-xl bg-gradient-to-tr from-purple-600 to-indigo-500 text-white shadow-lg shadow-purple-500/30">
-          <i data-lucide="book-open" class="w-5 h-5"></i>
+          <span data-icon="book-open" class="w-5 h-5"></span>
         </div>
         <span class="font-bold text-lg tracking-wide bg-gradient-to-r from-purple-200 via-indigo-200 to-white bg-clip-text text-transparent">
-          NodeQuiz <span class="text-xs px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30 font-medium ml-1">Live Portal</span>
+          Competition Quiz <span class="text-xs px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30 font-medium ml-1">Live Portal</span>
         </span>
       </div>
 
       <div class="flex items-center gap-4">
         <div class="flex items-center gap-3 px-3 py-1.5 rounded-full bg-white/5 border border-white/10 backdrop-blur-md">
           <div id="user-badge-icon" class="w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs bg-purple-500/20 text-purple-300 border border-purple-500/30">
-            <i data-lucide="user" class="w-4 h-4"></i>
+            <span data-icon="user" class="w-4 h-4"></span>
           </div>
           <div class="text-left pr-2">
             <div id="header-user-name" class="text-xs font-semibold leading-tight text-slate-200">User Name</div>
@@ -57,7 +57,7 @@
         </div>
 
         <button id="logout-btn" class="p-2 rounded-xl text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 border border-transparent hover:border-rose-500/20 transition-all duration-200" title="Log Out">
-          <i data-lucide="log-out" class="w-5 h-5"></i>
+          <span data-icon="log-out" class="w-5 h-5"></span>
         </button>
       </div>
     </div>
@@ -65,23 +65,23 @@
 
   <!-- Main Content Area -->
   <main class="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-    
+
     <!-- LOGIN VIEW -->
     <div id="view-login" class="min-h-[80vh] flex flex-col justify-center items-center py-12">
       <div class="w-full max-w-md relative">
         <div class="relative rounded-3xl p-8 bg-slate-900/40 backdrop-blur-2xl border border-white/15 shadow-2xl shadow-indigo-950/50 overflow-hidden">
-          <div class="absolute -top-24 -left-24 w-48 h-48 bg-white/10 rounded-full blur-2xl pointer-events-none"></div>
+          <div class="absolute -top-24 -left-24 w-48 h-28 bg-white/10 rounded-full blur-2xl pointer-events-none"></div>
 
           <div class="text-center mb-8">
             <div class="inline-flex p-3 rounded-2xl bg-gradient-to-br from-purple-500/20 to-indigo-500/20 border border-white/10 mb-3 shadow-inner">
-              <i data-lucide="lock" class="w-8 h-8 text-purple-400"></i>
+              <span data-icon="lock" class="w-8 h-8 text-purple-400"></span>
             </div>
             <h1 class="text-2xl font-bold text-white tracking-tight">Portal Authentication</h1>
             <p class="text-xs text-slate-400 mt-1">Node.js MCQ Exam Platform Access Control</p>
           </div>
 
           <div id="login-error" class="hidden mb-5 p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 flex items-center gap-2 text-xs text-rose-300">
-            <i data-lucide="alert-circle" class="w-4 h-4 shrink-0"></i>
+            <span data-icon="alert-circle" class="w-4 h-4 shrink-0"></span>
             <span id="login-error-text">Error message</span>
           </div>
 
@@ -89,22 +89,22 @@
             <div>
               <label class="block text-xs font-medium text-slate-300 mb-1.5 ml-1">Username</label>
               <div class="relative">
-                <i data-lucide="user" class="w-4 h-4 text-slate-400 absolute left-3.5 top-3"></i>
-                <input id="input-username" type="text" required placeholder="e.g. admin or teacher1" class="w-full pl-10 pr-4 py-2.5 rounded-xl bg-slate-950/50 border border-white/10 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-purple-500/50 focus:border-purple-500 transition-all" />
+                <span data-icon="user" class="w-4 h-4 text-slate-400 absolute left-3.5 top-3"></span>
+                <input id="input-username" type="text" required placeholder="e.g. admin or teacher1" class="w-full pl-10 pr-4 py-2.5 rounded-xl bg-slate-950/50 border border-white/10 text-sm text-slate-100 placeholder-slate-500 transition-all" />
               </div>
             </div>
 
             <div>
               <label class="block text-xs font-medium text-slate-300 mb-1.5 ml-1">Password</label>
               <div class="relative">
-                <i data-lucide="key" class="w-4 h-4 text-slate-400 absolute left-3.5 top-3"></i>
-                <input id="input-password" type="password" required placeholder="••••••••" class="w-full pl-10 pr-10 py-2.5 rounded-xl bg-slate-950/50 border border-white/10 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-purple-500/50 focus:border-purple-500 transition-all" />
+                <span data-icon="key" class="w-4 h-4 text-slate-400 absolute left-3.5 top-3"></span>
+                <input id="input-password" type="password" required placeholder="••••••••" class="w-full pl-10 pr-10 py-2.5 rounded-xl bg-slate-950/50 border border-white/10 text-sm text-slate-100 placeholder-slate-500 transition-all" />
               </div>
             </div>
 
             <button type="submit" id="submit-login-btn" class="w-full mt-2 py-3 px-4 rounded-xl font-medium text-sm text-white bg-gradient-to-r from-purple-600 via-indigo-600 to-purple-600 hover:from-purple-500 hover:to-indigo-500 shadow-lg shadow-purple-600/30 active:scale-[0.98] transition-all flex items-center justify-center gap-2">
               <span>Sign In to Dashboard</span>
-              <i data-lucide="chevron-right" class="w-4 h-4"></i>
+              <span data-icon="chevron-right" class="w-4 h-4"></span>
             </button>
           </form>
 
@@ -116,7 +116,7 @@
                   <div class="font-semibold text-slate-200">Admin Role</div>
                   <div class="text-[10px] text-amber-400/70">Use Admin credentials</div>
                 </div>
-                <i data-lucide="shield" class="w-4 h-4 group-hover:scale-110 transition-transform"></i>
+                <span data-icon="shield" class="w-4 h-4 group-hover:scale-110 transition-transform"></span>
               </button>
 
               <button type="button" id="demo-user-btn" class="p-2.5 rounded-xl bg-purple-500/10 hover:bg-purple-500/20 border border-purple-500/20 text-xs text-purple-300 font-medium transition-all text-left flex items-center justify-between group">
@@ -124,7 +124,7 @@
                   <div class="font-semibold text-slate-200">User Role</div>
                   <div class="text-[10px] text-purple-400/70">Use User credentials</div>
                 </div>
-                <i data-lucide="user" class="w-4 h-4 group-hover:scale-110 transition-transform"></i>
+                <span data-icon="user" class="w-4 h-4 group-hover:scale-110 transition-transform"></span>
               </button>
             </div>
           </div>
@@ -137,7 +137,7 @@
       <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-slate-900/40 p-6 rounded-3xl border border-white/10 backdrop-blur-xl">
         <div>
           <h1 class="text-2xl font-bold text-white flex items-center gap-2">
-            <i data-lucide="shield" class="w-6 h-6 text-amber-400"></i>
+            <span data-icon="shield" class="w-6 h-6 text-amber-400"></span>
             Admin Console & Platform Manager
           </h1>
           <p class="text-xs text-slate-400 mt-1">
@@ -150,12 +150,12 @@
       <div class="bg-slate-900/40 p-6 rounded-3xl border border-white/10 backdrop-blur-xl">
         <h2 class="text-lg font-semibold text-white mb-3">Topic Master List</h2>
         <form id="createTopicForm" class="flex gap-3 mb-4">
-          <input type="text" id="new-topic-name" placeholder="New Topic Name (e.g. Node.js, Express)" required class="px-4 py-2 rounded-xl bg-slate-950/50 border border-white/10 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-purple-500 flex-1" />
+          <input type="text" id="new-topic-name" placeholder="New Topic Name (e.g. Node.js, Express)" required class="px-4 py-2 rounded-xl bg-slate-950/50 border border-white/10 text-xs text-slate-100 placeholder-slate-500 flex-1" />
           <button type="submit" class="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold shadow-lg shadow-purple-600/30 transition-all">Add Topic</button>
         </form>
-		<div id="topic-tags-container" class="flex flex-col gap-2 max-h-60 overflow-y-auto pr-1 text-xs text-slate-300">
-		  <!-- Populated dynamically with one topic row per line -->
-		</div>
+        <div id="topic-tags-container" class="flex flex-col gap-2 max-h-60 overflow-y-auto pr-1 text-xs text-slate-300">
+          <!-- Populated dynamically with one topic row per line -->
+        </div>
       </div>
 
       <!-- Create User Section -->
@@ -163,15 +163,15 @@
         <h2 class="text-lg font-semibold text-white mb-4">Create New User & Assign Topics</h2>
         <form id="createUserForm" class="space-y-4">
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <input type="text" id="new-username" placeholder="Username" required class="px-4 py-2 rounded-xl bg-slate-950/50 border border-white/10 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-purple-500" />
-            <input type="password" id="new-password" placeholder="Password" required class="px-4 py-2 rounded-xl bg-slate-950/50 border border-white/10 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-purple-500" />
-            <select id="new-role" class="px-4 py-2 rounded-xl bg-slate-950/50 border border-white/10 text-xs text-slate-100 focus:outline-none focus:ring-2 focus:ring-purple-500">
+            <input type="text" id="new-username" placeholder="Username" required class="px-4 py-2 rounded-xl bg-slate-950/50 border border-white/10 text-xs text-slate-100 placeholder-slate-500" />
+            <input type="password" id="new-password" placeholder="Password" required class="px-4 py-2 rounded-xl bg-slate-950/50 border border-white/10 text-xs text-slate-100 placeholder-slate-500" />
+            <select id="new-role" class="px-4 py-2 rounded-xl bg-slate-950/50 border border-white/10 text-xs text-slate-100">
               <option value="user">Student (User)</option>
               <option value="teacher">Teacher</option>
               <option value="admin">Admin</option>
             </select>
           </div>
-          
+
           <div>
             <label class="block text-xs font-medium text-slate-300 mb-1.5">Assign Topics</label>
             <div id="user-topics-checkboxes" class="flex flex-wrap gap-4 p-3 rounded-xl bg-slate-950/50 border border-white/10 max-h-36 overflow-y-auto">
@@ -182,16 +182,16 @@
           <button type="submit" class="px-6 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold shadow-lg shadow-purple-600/30 transition-all">Add User</button>
         </form>
       </div>
-      
+
       <!-- Users Table -->
       <div class="rounded-2xl border border-white/10 bg-slate-900/40 backdrop-blur-xl overflow-hidden">
-        <table class="w-full text-left border-collapse">
+        <table>
           <thead>
-            <tr class="border-b border-white/10 bg-white/5 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
-              <th class="px-4 py-3">Username</th>
-              <th class="px-4 py-3">Role</th>
-              <th class="px-4 py-3">Assigned Topics</th>
-              <th class="px-4 py-3 text-right">Actions</th>
+            <tr class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
+              <th class="text-left">Username</th>
+              <th class="text-left">Role</th>
+              <th class="text-left">Assigned Topics</th>
+              <th class="text-right">Actions</th>
             </tr>
           </thead>
           <tbody id="userTableBody">
@@ -206,7 +206,7 @@
       <div class="bg-slate-900/40 p-6 rounded-3xl border border-white/10 backdrop-blur-xl flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h1 class="text-2xl font-bold text-white flex items-center gap-2">
-            <i data-lucide="book-open" class="w-6 h-6 text-purple-400"></i>
+            <span data-icon="book-open" class="w-6 h-6 text-purple-400"></span>
             Teacher Dashboard & Quiz Host
           </h1>
           <p class="text-xs text-slate-400 mt-1">Host a live quiz session for your students using your assigned topics.</p>
@@ -219,13 +219,13 @@
           <h2 class="text-lg font-semibold text-white">Configure Quiz Session</h2>
           <div>
             <label class="block text-xs font-medium text-slate-300 mb-1">Select Topic</label>
-            <select id="teacher-topic-select" class="w-full px-4 py-2.5 rounded-xl bg-slate-950/50 border border-white/10 text-xs text-slate-100 focus:outline-none focus:ring-2 focus:ring-purple-500">
+            <select id="teacher-topic-select" class="w-full px-4 py-2.5 rounded-xl bg-slate-950/50 border border-white/10 text-xs text-slate-100">
               <!-- Dynamically populated from teacher's assignedTopics -->
             </select>
           </div>
           <div>
             <label class="block text-xs font-medium text-slate-300 mb-1">Quiz Mode</label>
-            <select id="teacher-mode-select" class="w-full px-4 py-2.5 rounded-xl bg-slate-950/50 border border-white/10 text-xs text-slate-100 focus:outline-none focus:ring-2 focus:ring-purple-500">
+            <select id="teacher-mode-select" class="w-full px-4 py-2.5 rounded-xl bg-slate-950/50 border border-white/10 text-xs text-slate-100">
               <option value="rapid">Rapid-Fire Mode (20s per question + 5s break)</option>
               <option value="paper">Paper Style Mode (All questions at once with timer)</option>
             </select>
@@ -237,7 +237,7 @@
 
         <!-- QR Lobby & Connected Students -->
         <div id="teacher-lobby-card" class="hidden bg-slate-900/40 p-6 rounded-3xl border border-white/10 backdrop-blur-xl flex flex-col items-center justify-center text-center space-y-4">
-          
+
           <!-- QR Code Section (Hides when quiz starts) -->
           <div id="qr-code-section" class="space-y-3 w-full flex flex-col items-center">
             <h2 class="text-lg font-semibold text-white">Student Lobby QR Code</h2>
@@ -271,7 +271,7 @@
         </div>
         <!-- Live Timer Badge -->
         <div class="flex items-center gap-2 px-4 py-2 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-300 text-xs font-semibold">
-          <i data-lucide="clock" class="w-4 h-4"></i>
+          <span data-icon="clock" class="w-4 h-4"></span>
           <span>Time Remaining: <span id="time-remaining" class="font-mono font-bold">02:00</span></span>
         </div>
       </div>
@@ -283,7 +283,7 @@
       <!-- Result Card (Hidden by default) -->
       <div id="quiz-result-card" class="hidden max-w-2xl mx-auto p-8 rounded-3xl border border-purple-500/30 bg-slate-900/80 backdrop-blur-xl text-center space-y-4 shadow-2xl">
         <div class="inline-flex p-3 rounded-2xl bg-purple-500/20 text-purple-300 border border-purple-500/30">
-          <i data-lucide="award" class="w-8 h-8"></i>
+          <span data-icon="award" class="w-8 h-8"></span>
         </div>
         <h2 class="text-xl font-bold text-white">Quiz Completed!</h2>
         <p id="quiz-score-text" class="text-sm text-slate-300">You scored X out of Y</p>
@@ -305,15 +305,15 @@
         <input type="hidden" id="edit-user-id">
         <div>
           <label class="block text-xs font-medium text-slate-300 mb-1">Username</label>
-          <input type="text" id="edit-username" required class="w-full px-4 py-2 rounded-xl bg-slate-950/50 border border-white/10 text-xs text-slate-100 focus:outline-none focus:ring-2 focus:ring-purple-500" />
+          <input type="text" id="edit-username" required class="w-full px-4 py-2 rounded-xl bg-slate-950/50 border border-white/10 text-xs text-slate-100" />
         </div>
         <div>
           <label class="block text-xs font-medium text-slate-300 mb-1">New Password (leave blank to keep current)</label>
-          <input type="password" id="edit-password" placeholder="••••••••" class="w-full px-4 py-2 rounded-xl bg-slate-950/50 border border-white/10 text-xs text-slate-100 focus:outline-none focus:ring-2 focus:ring-purple-500" />
+          <input type="password" id="edit-password" placeholder="••••••••" class="w-full px-4 py-2 rounded-xl bg-slate-950/50 border border-white/10 text-xs text-slate-100" />
         </div>
         <div>
           <label class="block text-xs font-medium text-slate-300 mb-1">Role</label>
-          <select id="edit-role" class="w-full px-4 py-2 rounded-xl bg-slate-950/50 border border-white/10 text-xs text-slate-100 focus:outline-none focus:ring-2 focus:ring-purple-500">
+          <select id="edit-role" class="w-full px-4 py-2 rounded-xl bg-slate-950/50 border border-white/10 text-xs text-slate-100">
             <option value="user">Student (User)</option>
             <option value="teacher">Teacher</option>
             <option value="admin">Admin</option>
@@ -333,11 +333,5 @@
     </div>
   </div>
 
-  <script>
-    // Initialize Lucide Icons globally on load
-    document.addEventListener('DOMContentLoaded', () => {
-      if (typeof lucide !== 'undefined') lucide.createIcons();
-    });
-  </script>
 </body>
 </html>

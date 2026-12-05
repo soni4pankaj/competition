@@ -3,24 +3,24 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>NodeQuiz - Teacher Dashboard</title>
-  
-  <!-- Tailwind CSS CDN -->
-  <script src="https://cdn.tailwindcss.com"></script>
-  
-  <!-- Lucide Icons -->
-  <script src="https://unpkg.com/lucide@latest"></script>
-  
+  <title>Competition - Teacher Dashboard</title>
+
+  <!-- Project Stylesheet (replaces Tailwind CDN) -->
+  <link rel="stylesheet" href="/css/project.css" />
+
   <!-- Socket.io Client -->
   <script src="/socket.io/socket.io.js"></script>
   <script>
     const socket = io();
-  </script>  
+  </script>
+
+  <!-- Project Icons & Helpers (replaces Lucide CDN) -->
+  <script src="/js/project.js" defer></script>
 
   <!-- Teacher Script -->
   <script src="/js/teacher.js" defer></script>
 </head>
-<body class="min-h-screen bg-slate-950 text-slate-800 font-sans relative overflow-x-hidden selection:bg-purple-500 selection:text-white">
+<body>
 
   <!-- Dynamic Background Gradients -->
   <div class="fixed inset-0 pointer-events-none z-0 overflow-hidden">
@@ -34,17 +34,17 @@
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
       <div class="flex items-center gap-3">
         <div class="p-2 rounded-xl bg-gradient-to-tr from-purple-600 to-indigo-500 text-white shadow-lg shadow-purple-500/30">
-          <i data-lucide="book-open" class="w-5 h-5"></i>
+          <span data-icon="book-open" class="w-5 h-5"></span>
         </div>
         <span class="font-bold text-lg tracking-wide bg-gradient-to-r from-purple-200 via-indigo-200 to-white bg-clip-text text-transparent">
-          NodeQuiz <span class="text-xs px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30 font-medium ml-1">Teacher Portal</span>
+          Competition <span class="text-xs px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30 font-medium ml-1">Teacher Portal</span>
         </span>
       </div>
 
       <div class="flex items-center gap-4">
         <div class="flex items-center gap-3 px-3 py-1.5 rounded-full bg-white/5 border border-white/10 backdrop-blur-md">
           <div class="w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs bg-purple-500/20 text-purple-300 border border-purple-500/30">
-            <i data-lucide="user" class="w-4 h-4"></i>
+            <span data-icon="user" class="w-4 h-4"></span>
           </div>
           <div class="text-left pr-2">
             <div id="header-user-name" class="text-xs font-semibold leading-tight text-slate-200">Teacher</div>
@@ -53,7 +53,7 @@
         </div>
 
         <button id="logout-btn" class="p-2 rounded-xl text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 border border-transparent hover:border-rose-500/20 transition-all duration-200" title="Log Out">
-          <i data-lucide="log-out" class="w-5 h-5"></i>
+          <span data-icon="log-out" class="w-5 h-5"></span>
         </button>
       </div>
     </div>
@@ -61,12 +61,12 @@
 
   <!-- Main Content Area -->
   <main class="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
-    
+
     <!-- Top Welcome Card -->
     <div class="bg-slate-900/40 p-6 rounded-3xl border border-white/10 backdrop-blur-xl flex flex-col md:flex-row md:items-center justify-between gap-4">
       <div>
         <h1 class="text-2xl font-bold text-white flex items-center gap-2">
-          <i data-lucide="book-open" class="w-6 h-6 text-purple-400"></i>
+          <span data-icon="book-open" class="w-6 h-6 text-purple-400"></span>
           Teacher Dashboard & Quiz Host
         </h1>
         <p class="text-xs text-slate-400 mt-1">Host live quiz sessions and manage question banks for your assigned topics.</p>
@@ -79,26 +79,26 @@
         <h2 class="text-lg font-semibold text-white">Configure Quiz Session</h2>
         <div>
           <label class="block text-xs font-medium text-slate-300 mb-1">Select Topic</label>
-          <select id="teacher-topic-select" class="w-full px-4 py-2.5 rounded-xl bg-slate-950/50 border border-white/10 text-xs text-slate-100 focus:outline-none focus:ring-2 focus:ring-purple-500">
+          <select id="teacher-topic-select" class="w-full px-4 py-2.5 rounded-xl bg-slate-950/50 border border-white/10 text-xs text-slate-100">
             <!-- Populated dynamically -->
           </select>
         </div>
         <div>
           <label class="block text-xs font-medium text-slate-300 mb-1">Quiz Mode</label>
-			<select id="teacher-mode-select" class="w-full px-4 py-2.5 rounded-xl bg-slate-950/50 border border-white/10 text-xs text-slate-100 focus:outline-none focus:ring-2 focus:ring-purple-500">
-			  <option value="rapid">Rapid-Fire Mode (20s per question + 5s break)</option>
-			  <option value="paper">Paper Style Mode (All questions at once with timer)</option>
-			  <option value="chapter_rapid">Chapter-Based Rapid Fire (5 min reading + Rapid Fire)</option>
-			  <option value="chapter_paper">Chapter-Based Paper Quiz (5 min reading + Paper Quiz)</option>
-			</select> 
-       </div>
-		<!-- Chapter Selection for Chapter-based Modes (Hidden by default) -->
-		<div id="chapter-select-container" class="hidden mt-3">
-		  <label class="block text-xs font-medium text-slate-300 mb-1">Select Chapter</label>
-		  <select id="teacher-chapter-select" class="w-full px-4 py-2.5 rounded-xl bg-slate-950/50 border border-white/10 text-xs text-slate-100 focus:outline-none focus:ring-2 focus:ring-purple-500">
-			<!-- Populated dynamically -->
-		  </select>
-		</div>
+          <select id="teacher-mode-select" class="w-full px-4 py-2.5 rounded-xl bg-slate-950/50 border border-white/10 text-xs text-slate-100">
+            <option value="rapid">Rapid-Fire Mode (20s per question + 5s break)</option>
+            <option value="paper">Paper Style Mode (All questions at once with timer)</option>
+            <option value="chapter_rapid">Chapter-Based Rapid Fire (5 min reading + Rapid Fire)</option>
+            <option value="chapter_paper">Chapter-Based Paper Quiz (5 min reading + Paper Quiz)</option>
+          </select>
+        </div>
+        <!-- Chapter Selection for Chapter-based Modes (Hidden by default) -->
+        <div id="chapter-select-container" class="hidden mt-3">
+          <label class="block text-xs font-medium text-slate-300 mb-1">Select Chapter</label>
+          <select id="teacher-chapter-select" class="w-full px-4 py-2.5 rounded-xl bg-slate-950/50 border border-white/10 text-xs text-slate-100">
+            <!-- Populated dynamically -->
+          </select>
+        </div>
         <button id="create-room-btn" class="w-full py-3 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold shadow-lg shadow-purple-600/30 transition-all">
           Generate QR Code Lobby
         </button>
@@ -131,21 +131,21 @@
       <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h2 class="text-lg font-semibold text-white flex items-center gap-2">
-            <i data-lucide="database" class="w-5 h-5 text-purple-400"></i>
+            <span data-icon="database" class="w-5 h-5 text-purple-400"></span>
             Topic Question Bank Manager
           </h2>
           <p class="text-xs text-slate-400">Select a topic and click show questions to manage, edit, delete, or add new questions.</p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-          <select id="teacher-manage-topic-select" class="px-4 py-2 rounded-xl bg-slate-950/50 border border-white/10 text-xs text-slate-100 focus:outline-none focus:ring-2 focus:ring-purple-500">
+          <select id="teacher-manage-topic-select" class="px-4 py-2 rounded-xl bg-slate-950/50 border border-white/10 text-xs text-slate-100">
             <!-- Populated dynamically -->
           </select>
           <button id="teacher-show-questions-btn" class="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold shadow-lg shadow-purple-600/30 transition-all flex items-center gap-1.5">
-            <i data-lucide="eye" class="w-4 h-4"></i>
+            <span data-icon="eye" class="w-4 h-4"></span>
             <span>Show Questions</span>
           </button>
           <button id="teacher-open-add-modal-btn" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow-lg shadow-emerald-600/30 transition-all flex items-center gap-1.5">
-            <i data-lucide="plus" class="w-4 h-4"></i>
+            <span data-icon="plus" class="w-4 h-4"></span>
             <span>Add Question</span>
           </button>
         </div>
@@ -158,17 +158,17 @@
           <p class="text-[10px] text-slate-400 mt-0.5">Select both <span class="text-purple-300 font-medium">Topic</span> and <span class="text-purple-300 font-medium">Chapter</span> first to enable file selection and upload.</p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-          <select id="excel-topic-select" class="px-3 py-2 rounded-xl bg-slate-950/70 border border-white/10 text-xs text-slate-100 focus:outline-none focus:ring-2 focus:ring-purple-500">
+          <select id="excel-topic-select" class="px-3 py-2 rounded-xl bg-slate-950/70 border border-white/10 text-xs text-slate-100">
             <option value="">-- Select Topic --</option>
           </select>
 
-          <select id="excel-chapter-select" disabled class="px-3 py-2 rounded-xl bg-slate-950/70 border border-white/10 text-xs text-slate-100 disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-purple-500">
+          <select id="excel-chapter-select" disabled class="px-3 py-2 rounded-xl bg-slate-950/70 border border-white/10 text-xs text-slate-100">
             <option value="">-- Select Chapter --</option>
           </select>
 
-          <input type="file" id="excel-file-input" accept=".xlsx,.xls,.csv" disabled class="text-xs text-slate-300 disabled:opacity-50 disabled:cursor-not-allowed file:mr-2 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-purple-600 file:text-white hover:file:bg-purple-500 cursor-pointer" />
+          <input type="file" id="excel-file-input" accept=".xlsx,.xls,.csv" disabled class="text-xs text-slate-300" />
 
-          <button type="button" id="excel-upload-btn" disabled class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-lg shadow-indigo-600/30 transition-all disabled:opacity-50 disabled:cursor-not-allowed">
+          <button type="button" id="excel-upload-btn" disabled class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-lg shadow-indigo-600/30 transition-all">
             Upload Excel
           </button>
         </div>
@@ -176,13 +176,13 @@
       <div id="excel-upload-status" class="text-xs text-slate-400"></div>
 
       <div class="rounded-2xl border border-white/10 bg-slate-950/40 backdrop-blur-xl overflow-hidden mt-4">
-        <table class="w-full text-left border-collapse">
+        <table>
           <thead>
-            <tr class="border-b border-white/10 bg-white/5 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
-              <th class="px-4 py-3">Question Text</th>
-              <th class="px-4 py-3">Options</th>
-              <th class="px-4 py-3">Correct Answer</th>
-              <th class="px-4 py-3 text-right">Actions</th>
+            <tr class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
+              <th class="text-left">Question Text</th>
+              <th class="text-left">Options</th>
+              <th class="text-left">Correct Answer</th>
+              <th class="text-right">Actions</th>
             </tr>
           </thead>
           <tbody id="teacher-questions-table-body">
@@ -202,11 +202,11 @@
       <h2 id="question-modal-title" class="text-lg font-semibold text-white mb-4">Add New Question</h2>
       <form id="questionForm" class="space-y-4">
         <input type="hidden" id="edit-question-id">
-        
+
         <!-- Select Topic Dropdown -->
         <div>
           <label class="block text-xs font-medium text-slate-300 mb-1">Select Topic</label>
-          <select id="modal-question-topic" required class="w-full px-4 py-2.5 rounded-xl bg-slate-950/50 border border-white/10 text-xs text-slate-100 focus:outline-none focus:ring-2 focus:ring-purple-500">
+          <select id="modal-question-topic" required class="w-full px-4 py-2.5 rounded-xl bg-slate-950/50 border border-white/10 text-xs text-slate-100">
             <!-- Populated dynamically -->
           </select>
         </div>
@@ -214,7 +214,7 @@
         <!-- Select Chapter Dropdown -->
         <div>
           <label class="block text-xs font-medium text-slate-300 mb-1">Select Chapter (Optional)</label>
-          <select id="modal-question-chapter" class="w-full px-4 py-2.5 rounded-xl bg-slate-950/50 border border-white/10 text-xs text-slate-100 focus:outline-none focus:ring-2 focus:ring-purple-500">
+          <select id="modal-question-chapter" class="w-full px-4 py-2.5 rounded-xl bg-slate-950/50 border border-white/10 text-xs text-slate-100">
             <option value="">-- General Topic Question --</option>
             <!-- Populated dynamically based on chosen topic -->
           </select>
@@ -222,18 +222,18 @@
 
         <div>
           <label class="block text-xs font-medium text-slate-300 mb-1">Question Text</label>
-          <textarea id="modal-question-text" rows="2" required placeholder="Enter question..." class="w-full px-4 py-2 rounded-xl bg-slate-950/50 border border-white/10 text-xs text-slate-100 focus:outline-none focus:ring-2 focus:ring-purple-500"></textarea>
+          <textarea id="modal-question-text" rows="2" required placeholder="Enter question..." class="w-full px-4 py-2 rounded-xl bg-slate-950/50 border border-white/10 text-xs text-slate-100"></textarea>
         </div>
         <div class="space-y-2">
           <label class="block text-xs font-medium text-slate-300">Options (4 options)</label>
-          <input type="text" id="modal-option-0" required placeholder="Option 1" class="w-full px-3 py-2 rounded-xl bg-slate-950/50 border border-white/10 text-xs text-slate-100 focus:outline-none focus:ring-2 focus:ring-purple-500" />
-          <input type="text" id="modal-option-1" required placeholder="Option 2" class="w-full px-3 py-2 rounded-xl bg-slate-950/50 border border-white/10 text-xs text-slate-100 focus:outline-none focus:ring-2 focus:ring-purple-500" />
-          <input type="text" id="modal-option-2" required placeholder="Option 3" class="w-full px-3 py-2 rounded-xl bg-slate-950/50 border border-white/10 text-xs text-slate-100 focus:outline-none focus:ring-2 focus:ring-purple-500" />
-          <input type="text" id="modal-option-3" required placeholder="Option 4" class="w-full px-3 py-2 rounded-xl bg-slate-950/50 border border-white/10 text-xs text-slate-100 focus:outline-none focus:ring-2 focus:ring-purple-500" />
+          <input type="text" id="modal-option-0" required placeholder="Option 1" class="w-full px-3 py-2 rounded-xl bg-slate-950/50 border border-white/10 text-xs text-slate-100" />
+          <input type="text" id="modal-option-1" required placeholder="Option 2" class="w-full px-3 py-2 rounded-xl bg-slate-950/50 border border-white/10 text-xs text-slate-100" />
+          <input type="text" id="modal-option-2" required placeholder="Option 3" class="w-full px-3 py-2 rounded-xl bg-slate-950/50 border border-white/10 text-xs text-slate-100" />
+          <input type="text" id="modal-option-3" required placeholder="Option 4" class="w-full px-3 py-2 rounded-xl bg-slate-950/50 border border-white/10 text-xs text-slate-100" />
         </div>
         <div>
           <label class="block text-xs font-medium text-slate-300 mb-1">Correct Option Index (0 to 3)</label>
-          <select id="modal-correct-answer" class="w-full px-4 py-2 rounded-xl bg-slate-950/50 border border-white/10 text-xs text-slate-100 focus:outline-none focus:ring-2 focus:ring-purple-500">
+          <select id="modal-correct-answer" class="w-full px-4 py-2 rounded-xl bg-slate-950/50 border border-white/10 text-xs text-slate-100">
             <option value="0">Option 1</option>
             <option value="1">Option 2</option>
             <option value="2">Option 3</option>
@@ -248,73 +248,73 @@
     </div>
   </div>
 
+  <!-- Chapter Management Section -->
 
-<!-- Chapter Management Section -->
-<div class="bg-slate-900/40 p-6 rounded-3xl border border-white/10 backdrop-blur-xl space-y-4">
-  <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
-    <div>
-      <h2 class="text-lg font-semibold text-white flex items-center gap-2">
-        <i data-lucide="file-text" class="w-5 h-5 text-purple-400"></i>
-        Chapter & Content Manager
-      </h2>
-      <p class="text-xs text-slate-400">Add and edit reading material for assigned topics to enable chapter-based quizzes.</p>
+  <div class="bg-slate-900/40 p-6 rounded-3xl border border-white/10 backdrop-blur-xl space-y-4">
+    <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div>
+        <h2 class="text-lg font-semibold text-white flex items-center gap-2">
+          <span data-icon="file-text" class="w-5 h-5 text-purple-400"></span>
+          Chapter & Content Manager
+        </h2>
+        <p class="text-xs text-slate-400">Add and edit reading material for assigned topics to enable chapter-based quizzes.</p>
+      </div>
+      <button id="open-add-chapter-modal-btn" class="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold shadow-lg shadow-purple-600/30 transition-all flex items-center gap-1.5">
+        <span data-icon="plus" class="w-4 h-4"></span>
+        <span>Add Chapter</span>
+      </button>
     </div>
-    <button id="open-add-chapter-modal-btn" class="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold shadow-lg shadow-purple-600/30 transition-all flex items-center gap-1.5">
-      <i data-lucide="plus" class="w-4 h-4"></i>
-      <span>Add Chapter</span>
-    </button>
+
+    <div class="rounded-2xl border border-white/10 bg-slate-950/40 backdrop-blur-xl overflow-hidden">
+      <table>
+        <thead>
+          <tr class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
+            <th class="text-left">Topic</th>
+            <th class="text-left">Chapter Title</th>
+            <th class="text-left">Content Snippet</th>
+            <th class="text-right">Actions</th>
+          </tr>
+        </thead>
+        <tbody id="chapters-table-body">
+          <tr>
+            <td colspan="4" class="px-4 py-6 text-center text-xs text-slate-500">Loading chapters...</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
   </div>
 
-  <div class="rounded-2xl border border-white/10 bg-slate-950/40 backdrop-blur-xl overflow-hidden">
-    <table class="w-full text-left border-collapse">
-      <thead>
-        <tr class="border-b border-white/10 bg-white/5 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
-          <th class="px-4 py-3">Topic</th>
-          <th class="px-4 py-3">Chapter Title</th>
-          <th class="px-4 py-3">Content Snippet</th>
-          <th class="px-4 py-3 text-right">Actions</th>
-        </tr>
-      </thead>
-      <tbody id="chapters-table-body">
-        <tr>
-          <td colspan="4" class="px-4 py-6 text-center text-xs text-slate-500">Loading chapters...</td>
-        </tr>
-      </tbody>
-    </table>
+  <!-- Chapter Add/Edit Modal -->
+  <div id="chapterModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm">
+    <div class="bg-slate-900 border border-white/15 p-6 rounded-3xl w-full max-w-lg shadow-2xl relative">
+      <h2 id="chapter-modal-title" class="text-lg font-semibold text-white mb-4">Add Chapter</h2>
+      <form id="chapterForm" class="space-y-4">
+        <input type="hidden" id="edit-chapter-id">
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1">Assigned Topic</label>
+          <select id="modal-chapter-topic" required class="w-full px-4 py-2.5 rounded-xl bg-slate-950/50 border border-white/10 text-xs text-slate-100">
+            <!-- Populated dynamically -->
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1">Chapter Title</label>
+          <input type="text" id="modal-chapter-title" required placeholder="e.g., Module 1: Overview" class="w-full px-4 py-2 rounded-xl bg-slate-950/50 border border-white/10 text-xs text-slate-100" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1">Reading Content / Material</label>
+          <textarea id="modal-chapter-content" rows="5" required placeholder="Enter study text for students..." class="w-full px-4 py-2 rounded-xl bg-slate-950/50 border border-white/10 text-xs text-slate-100"></textarea>
+        </div>
+        <div class="flex justify-end gap-3 mt-4">
+          <button type="button" onclick="document.getElementById('chapterModal').classList.add('hidden')" class="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs">Cancel</button>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-purple-600 text-white text-xs font-semibold">Save Chapter</button>
+        </div>
+      </form>
+    </div>
   </div>
-</div>
-
-	<!-- Chapter Add/Edit Modal -->
-	<div id="chapterModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm">
-	  <div class="bg-slate-900 border border-white/15 p-6 rounded-3xl w-full max-w-lg shadow-2xl relative">
-		<h2 id="chapter-modal-title" class="text-lg font-semibold text-white mb-4">Add Chapter</h2>
-		<form id="chapterForm" class="space-y-4">
-		  <input type="hidden" id="edit-chapter-id">
-		  <div>
-			<label class="block text-xs font-medium text-slate-300 mb-1">Assigned Topic</label>
-			<select id="modal-chapter-topic" required class="w-full px-4 py-2.5 rounded-xl bg-slate-950/50 border border-white/10 text-xs text-slate-100 focus:outline-none">
-			  <!-- Populated dynamically -->
-			</select>
-		  </div>
-		  <div>
-			<label class="block text-xs font-medium text-slate-300 mb-1">Chapter Title</label>
-			<input type="text" id="modal-chapter-title" required placeholder="e.g., Module 1: Overview" class="w-full px-4 py-2 rounded-xl bg-slate-950/50 border border-white/10 text-xs text-slate-100" />
-		  </div>
-		  <div>
-			<label class="block text-xs font-medium text-slate-300 mb-1">Reading Content / Material</label>
-			<textarea id="modal-chapter-content" rows="5" required placeholder="Enter study text for students..." class="w-full px-4 py-2 rounded-xl bg-slate-950/50 border border-white/10 text-xs text-slate-100"></textarea>
-		  </div>
-		  <div class="flex justify-end gap-3 mt-4">
-			<button type="button" onclick="document.getElementById('chapterModal').classList.add('hidden')" class="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs">Cancel</button>
-			<button type="submit" class="px-4 py-2 rounded-xl bg-purple-600 text-white text-xs font-semibold">Save Chapter</button>
-		  </div>
-		</form>
-	  </div>
-	</div>
 
   <script>
     document.addEventListener('DOMContentLoaded', () => {
-      if (typeof lucide !== 'undefined') lucide.createIcons();
+      if (typeof window.renderProjectIcons === 'function') window.renderProjectIcons();
 
       // Load user data from localStorage and initialize dashboard
       const currentUser = JSON.parse(localStorage.getItem('currentUser') || '{}');
@@ -322,7 +322,7 @@
         const nameEl = document.getElementById('header-user-name');
         if (nameEl) nameEl.textContent = currentUser.username;
       }
-      
+
       if (typeof initTeacherDashboard === 'function') {
         initTeacherDashboard(currentUser);
       }
@@ -339,4 +339,3 @@
   </script>
 </body>
 </html>
-

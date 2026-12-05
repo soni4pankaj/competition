@@ -54,7 +54,7 @@ async function loadTopicsMaster() {
                   title="Edit topic"
                   aria-label="Edit ${safeName}"
                 >
-                  <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                  <span data-icon="pencil" class="w-3.5 h-3.5"></span>
                 </button>
                 <button
                   type="button"
@@ -64,7 +64,7 @@ async function loadTopicsMaster() {
                   title="Delete topic"
                   aria-label="Delete ${safeName}"
                 >
-                  <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                  <span data-icon="trash-2" class="w-3.5 h-3.5"></span>
                 </button>
               </div>
             </div>
@@ -91,9 +91,10 @@ async function loadTopicsMaster() {
         }
       });
 
-      if (typeof lucide !== 'undefined') {
-        lucide.createIcons();
-      }
+		if (typeof window.renderProjectIcons === 'function') {
+		  window.renderProjectIcons();
+		}
+
     }
   } catch (err) {
     console.error('Failed to load topic list:', err);

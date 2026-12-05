@@ -12,18 +12,28 @@ document.addEventListener('DOMContentLoaded', () => {
         tbody.innerHTML = '';
         data.users.forEach(user => {
           const topicsStr = Array.isArray(user.assignedTopics) ? user.assignedTopics.join(', ') : (user.assignedQuiz || 'default');
+          const encodedTopics = encodeURIComponent(JSON.stringify(Array.isArray(user.assignedTopics) ? user.assignedTopics : []));
+          const encodedUsername = encodeURIComponent(user.username || '');
           tbody.innerHTML += `
             <tr class="border-b border-white/5 hover:bg-white/5 transition-colors">
               <td class="px-4 py-3 text-xs text-slate-200">${user.username}</td>
               <td class="px-4 py-3 text-xs text-slate-300 capitalize">${user.role}</td>
               <td class="px-4 py-3 text-xs text-purple-300">${topicsStr}</td>
               <td class="px-4 py-3 text-xs text-right space-x-2">
-                <button onclick='openEditModal("${user._id}", ${JSON.stringify(user.username)}, "${user.role}", ${JSON.stringify(user.assignedTopics || [])})' class="px-2.5 py-1 rounded-lg bg-blue-500/10 text-blue-400 hover:bg-blue-500/20 border border-blue-500/20 transition-all">Edit</button>
-                <button onclick="deleteUser('${user._id}')" class="px-2.5 py-1 rounded-lg bg-rose-500/10 text-rose-400 hover:bg-rose-500/20 border border-rose-500/20 transition-all">Delete</button>
+                <button type="button" onclick='openEditModal("${user._id}", decodeURIComponent("${encodedUsername}"), "${user.role}", JSON.parse(decodeURIComponent("${encodedTopics}")))' title="Edit User" class="p-1.5 rounded-lg text-amber-300 hover:text-amber-200 hover:bg-amber-500/20 transition-colors">
+                  <span data-icon="pencil" class="w-4 h-4"></span>
+                </button>
+                <button type="button" onclick="deleteUser('${user._id}')" title="Delete User" class="p-1.5 rounded-lg text-rose-300 hover:text-rose-200 hover:bg-rose-500/20 transition-colors">
+                  <span data-icon="trash-2" class="w-4 h-4"></span>
+                </button>
               </td>
             </tr>
           `;
         });
+
+        if (typeof window.renderProjectIcons === 'function') {
+          window.renderProjectIcons(tbody);
+        }
       }
     } catch (err) {
       console.error('Failed to load users:', err);
@@ -38,7 +48,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const username = document.getElementById('new-username').value.trim();
       const password = document.getElementById('new-password').value.trim();
       const role = document.getElementById('new-role').value;
-      
+
       const checkedBoxes = document.querySelectorAll('input[name="selectedTopics"]:checked');
       const assignedTopics = Array.from(checkedBoxes).map(cb => cb.value);
 

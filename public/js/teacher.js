@@ -652,7 +652,7 @@ async function loadQuestionsForTopic(topic) {
           </tr>
         `;
       });
-      if (typeof lucide !== 'undefined') lucide.createIcons();
+      if (typeof window.renderProjectIcons === 'function') window.renderProjectIcons();
     } else {
       tbody.innerHTML = `<tr><td colspan="4" class="px-4 py-6 text-center text-xs text-slate-500">No questions found for this topic. Click "Add Question" to create one.</td></tr>`;
     }
@@ -852,7 +852,7 @@ async function loadChapters() {
       } else {
         tbody.innerHTML = `<tr><td colspan="4" class="px-4 py-6 text-center text-xs text-slate-500">No chapters found for your assigned topics.</td></tr>`;
       }
-      if (typeof lucide !== 'undefined') lucide.createIcons();
+      if (typeof window.renderProjectIcons === 'function') window.renderProjectIcons();
     } else {
       tbody.innerHTML = `<tr><td colspan="4" class="px-4 py-6 text-center text-xs text-slate-500">No chapters found.</td></tr>`;
     }
