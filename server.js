@@ -477,7 +477,12 @@ app.post('/api/topics/:topicId/bulk-upload', upload.single('file'), async (req, 
 
     const questionsData = [];
     for (const row of rows) {
-      const questionText = String(row.question || row.Question || '').trim();
+      const baseQuestionText = String(row.question || row.Question || '').trim();
+      const explanationText = String(row.explanation || row.Explanation || '').trim();
+      const questionText = explanationText
+        ? `${baseQuestionText}||EXP||${explanationText}`
+        : baseQuestionText;
+
       const options = [
         String(row.option1 || row.Option1 || '').trim(),
         String(row.option2 || row.Option2 || '').trim(),
@@ -490,7 +495,7 @@ app.post('/api/topics/:topicId/bulk-upload', upload.single('file'), async (req, 
       const hasAllOptions = options.every(opt => opt.length > 0);
       const validAnswer = Number.isInteger(parsedAnswer) && parsedAnswer >= 0 && parsedAnswer <= 3;
 
-      if (questionText && hasAllOptions && validAnswer) {
+      if (baseQuestionText && hasAllOptions && validAnswer) {
         questionsData.push({
           id: nextId++,
           question: questionText,
@@ -770,6 +775,7 @@ io.on('connection', (socket) => {
 
     socket.emit('answer_feedback', {
       correct: isCorrect,
+	  correctAnswer,
       score: room.players[socket.id].score,
       earned: earnedPoints
     });
@@ -902,3 +908,4 @@ mongoose.connect(process.env.MONGODB_URI)
     });
   })
   .catch((err) => console.error('MongoDB connection error:', err));
+  

@@ -90,7 +90,6 @@
     }
 
     button:disabled {
-      background-color: #94a3b8;
       cursor: not-allowed;
     }
 
@@ -106,10 +105,45 @@
       box-shadow: none;
     }
 
-    .option-btn:hover {
+    .option-btn:hover:not(:disabled) {
       background-color: #f8fafc;
       border-color: #004c8f;
       color: #004c8f;
+    }
+
+    .option-correct {
+      background-color: #dcfce7 !important;
+      color: #14532d !important;
+      border: 2px solid #16a34a !important;
+      font-weight: 700 !important;
+      opacity: 1 !important;
+    }
+
+    .option-wrong {
+      background-color: #fee2e2 !important;
+      color: #7f1d1d !important;
+      border: 2px solid #dc2626 !important;
+      font-weight: 700 !important;
+      opacity: 1 !important;
+    }
+
+    .explanation-box {
+      background-color: #f0f9ff;
+      border: 1px solid #7dd3fc;
+      border-left: 4px solid #0284c7;
+      color: #0f172a;
+      padding: 12px 14px;
+      border-radius: 4px;
+      margin-top: 12px;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    .explanation-title {
+      font-weight: 700;
+      color: #0369a1;
+      margin-bottom: 4px;
+      font-size: 13px;
     }
 
     .hidden {
@@ -238,7 +272,6 @@
     <!-- 1. Join Room Form -->
     <div id="join-box">
       <h2>Participant Portal Login</h2>
-      <!-- Room input is hidden from participants as requested -->
       <input type="text" id="room-input" placeholder="Enter Room ID" class="hidden" />
       <input type="text" id="name-input" placeholder="Enter Your Full Name" autofocus />
       <button id="join-btn">Proceed to Session</button>
@@ -297,6 +330,10 @@
       </div>
       <div id="options-container"></div>
       <p id="answer-status" class="status-msg"></p>
+      <div id="explanation-box" class="explanation-box hidden">
+        <div class="explanation-title">💡 Explanation</div>
+        <div id="explanation-text"></div>
+      </div>
     </div>
 
     <!-- 4. Scoreboard / Leaderboard View -->
@@ -361,6 +398,8 @@
     const timerDisplay = document.getElementById('timer-display');
     const optionsContainer = document.getElementById('options-container');
     const answerStatus = document.getElementById('answer-status');
+    const explanationBox = document.getElementById('explanation-box');
+    const explanationText = document.getElementById('explanation-text');
     const scoreList = document.getElementById('score-list');
 
     const paperTimerContainer = document.getElementById('paper-timer-container');
@@ -375,10 +414,60 @@
       return mode === 'chapter_rapid' || mode === 'chapter_paper';
     }
 
+    function splitQuestionAndExplanation(rawQuestion) {
+      const str = String(rawQuestion || '');
+      const delimiter = '||EXP||';
+      const idx = str.indexOf(delimiter);
+      if (idx === -1) {
+        return { question: str.trim(), explanation: '' };
+      }
+      return {
+        question: str.slice(0, idx).trim(),
+        explanation: str.slice(idx + delimiter.length).trim()
+      };
+    }
+
+    function resetExplanationBox() {
+      if (explanationBox) explanationBox.classList.add('hidden');
+      if (explanationText) explanationText.textContent = '';
+    }
+
+    function revealExplanationBox() {
+      if (!currentQuestionExplanation) {
+        resetExplanationBox();
+        return;
+      }
+      if (explanationText) explanationText.textContent = currentQuestionExplanation;
+      if (explanationBox) explanationBox.classList.remove('hidden');
+    }
+
+    function applyAnswerHighlight(isCorrect, correctAnswerIndex) {
+      const buttons = Array.from(optionsContainer.querySelectorAll('button.option-btn'));
+      buttons.forEach((btn, idx) => {
+        btn.disabled = true;
+        const baseLabel = btn.dataset.baseLabel || btn.textContent;
+        btn.classList.remove('option-correct', 'option-wrong');
+
+        if (typeof correctAnswerIndex === 'number' && idx === correctAnswerIndex) {
+          btn.classList.add('option-correct');
+          btn.textContent = `✓ ${baseLabel}`;
+        } else if (btn === selectedBtnRef) {
+          if (isCorrect) {
+            btn.classList.add('option-correct');
+            btn.textContent = `✓ ${baseLabel}`;
+          } else {
+            btn.classList.add('option-wrong');
+            btn.textContent = `✗ ${baseLabel}`;
+          }
+        }
+      });
+    }
+
     let currentRoomId = '';
     let currentPlayerName = '';
     let hasJoinedOnce = false;
     let selectedBtnRef = null;
+    let currentQuestionExplanation = '';
     let lastRenderedRapidQuestionKey = '';
     let roomGameMode = modeParam || 'manual';
     let isChapterVoiceOverMode = isChapterMode(roomGameMode);
@@ -783,6 +872,7 @@
     socket.on('display_question', (data) => {
       finishReadingPhaseAndResumeMusic();
       selectedBtnRef = null;
+      resetExplanationBox();
 
       if (paperInterval) clearInterval(paperInterval);
       if (paperTimerContainer) paperTimerContainer.classList.add('hidden');
@@ -793,13 +883,17 @@
 
       if (timerContainer) { timerContainer.style.display = 'flex'; }
 
+      const parsed = splitQuestionAndExplanation(data.question);
+      currentQuestionExplanation = parsed.explanation;
+
       answerStatus.textContent = '';
-      questionText.textContent = `Q${data.questionNumber}: ${data.question}`;
+      questionText.textContent = `Q${data.questionNumber}: ${parsed.question}`;
 
       optionsContainer.innerHTML = '';
       data.options.forEach((opt, index) => {
         const btn = document.createElement('button');
         btn.className = 'option-btn';
+        btn.dataset.baseLabel = opt;
         btn.textContent = opt;
         btn.addEventListener('click', () => submitAnswer(index, btn));
         optionsContainer.appendChild(btn);
@@ -807,7 +901,8 @@
     });
 
     socket.on('next_rapid_question', (data) => {
-      const questionKey = `${data.questionIndex}::${data.question}`;
+      const parsed = splitQuestionAndExplanation(data.question);
+      const questionKey = `${data.questionIndex}::${parsed.question}`;
       const isSameQuestion = (questionKey === lastRenderedRapidQuestionKey) && !questionBox.classList.contains('hidden');
       lastRenderedRapidQuestionKey = questionKey;
 
@@ -830,13 +925,16 @@
       }
 
       selectedBtnRef = null;
+      currentQuestionExplanation = parsed.explanation;
+      resetExplanationBox();
       answerStatus.textContent = '';
-      questionText.textContent = `Q${data.questionIndex}/${data.total}: ${data.question}`;
+      questionText.textContent = `Q${data.questionIndex}/${data.total}: ${parsed.question}`;
 
       optionsContainer.innerHTML = '';
       data.options.forEach((opt, index) => {
         const btn = document.createElement('button');
         btn.className = 'option-btn';
+        btn.dataset.baseLabel = opt;
         btn.textContent = opt;
         btn.addEventListener('click', () => submitRapidAnswer(index, btn));
         optionsContainer.appendChild(btn);
@@ -867,6 +965,7 @@
 
     socket.on('display_paper_quiz', ({ questions }) => {
       finishReadingPhaseAndResumeMusic();
+      resetExplanationBox();
 
       waitingBox.classList.add('hidden');
       scoreboardBox.classList.add('hidden');
@@ -913,6 +1012,7 @@
 
       let htmlContent = '';
       safeQuestions.forEach((q, qIndex) => {
+        const parsed = splitQuestionAndExplanation(q.question);
         const optionsHtml = (q.options || []).map((opt, optIdx) => `
           <label style="display: block; margin: 6px 0; cursor: pointer; padding: 8px 12px; background: #ffffff; border-radius: 4px; border: 1px solid #cbd5e1; font-size: 13px;">
             <input type="radio" name="paper-q-${qIndex}" value="${optIdx}" style="margin-right: 8px;"> ${opt}
@@ -921,7 +1021,7 @@
 
         htmlContent += `
           <div style="background: #f8fafc; padding: 14px; margin-bottom: 14px; border-radius: 4px; border: 1px solid #e2e8f0;">
-            <p style="margin-top: 0; font-weight: 600; font-size: 13px;">Q${qIndex + 1}: ${q.question}</p>
+            <p style="margin-top: 0; font-weight: 600; font-size: 13px;">Q${qIndex + 1}: ${parsed.question}</p>
             ${optionsHtml}
           </div>
         `;
@@ -985,44 +1085,28 @@
       if (scoreboardTitle) scoreboardTitle.textContent = 'Exam Completed Successfully';
     });
 
-    socket.on('answer_confirmed', ({ isCorrect } = {}) => {
+    socket.on('answer_confirmed', ({ isCorrect, correctAnswer } = {}) => {
       if (isCorrect === true) {
-        answerStatus.textContent = 'Correct Answer';
+        answerStatus.textContent = '✓ Correct Answer';
         playSoundEffect(correctSfx);
-        if (selectedBtnRef) {
-          selectedBtnRef.style.backgroundColor = '#16a34a';
-          selectedBtnRef.style.color = '#fff';
-          selectedBtnRef.style.borderColor = '#16a34a';
-        }
       } else if (isCorrect === false) {
-        answerStatus.textContent = 'Incorrect Answer';
+        answerStatus.textContent = '✗ Incorrect Answer';
         playSoundEffect(wrongSfx);
-        if (selectedBtnRef) {
-          selectedBtnRef.style.backgroundColor = '#dc2626';
-          selectedBtnRef.style.color = '#fff';
-          selectedBtnRef.style.borderColor = '#dc2626';
-        }
       }
+      applyAnswerHighlight(isCorrect === true, correctAnswer);
+      revealExplanationBox();
     });
 
-    socket.on('answer_feedback', ({ correct, score, earned }) => {
+    socket.on('answer_feedback', ({ correct, correctAnswer, score, earned }) => {
       if (correct) {
-        answerStatus.textContent = `Correct Answer (+${earned} pts)`;
+        answerStatus.textContent = `✓ Correct Answer (+${earned} pts)`;
         playSoundEffect(correctSfx);
-        if (selectedBtnRef) {
-          selectedBtnRef.style.backgroundColor = '#16a34a';
-          selectedBtnRef.style.color = '#fff';
-          selectedBtnRef.style.borderColor = '#16a34a';
-        }
       } else {
-        answerStatus.textContent = `Incorrect Answer (${earned} pts)`;
+        answerStatus.textContent = `✗ Incorrect Answer (${earned} pts)`;
         playSoundEffect(wrongSfx);
-        if (selectedBtnRef) {
-          selectedBtnRef.style.backgroundColor = '#dc2626';
-          selectedBtnRef.style.color = '#fff';
-          selectedBtnRef.style.borderColor = '#dc2626';
-        }
       }
+      applyAnswerHighlight(Boolean(correct), correctAnswer);
+      revealExplanationBox();
 
       const liveScoreEl = document.getElementById('live-my-score');
       if (liveScoreEl && score !== undefined) { liveScoreEl.textContent = score; }
