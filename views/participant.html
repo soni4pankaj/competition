@@ -4,260 +4,10 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Quiz Participant | Competition Universe</title>
-  <style>
-    /* Corporate Login Theme - Pure Inline CSS, No External Dependencies */
-    body {
-      font-family: Arial, Helvetica, sans-serif;
-      background-color: #f0f4f8;
-      background-image: url('/images/quiz-bg.jpg');
-      background-size: cover;
-      background-position: center;
-      background-repeat: no-repeat;
-      background-attachment: fixed;
-      margin: 0;
-      padding: 0;
-      color: #333333;
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      min-height: 100vh;
-    }
-    .container {
-      width: 100%;
-      max-width: 440px;
-      background: #ffffff;
-      padding: 40px 30px;
-      border-radius: 6px;
-      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
-      border-top: 4px solid #004c8f;
-      box-sizing: border-box;
-      margin: 20px;
-    }
-
-    h1 {
-      text-align: center;
-      color: #004c8f;
-      font-size: 22px;
-      font-weight: 700;
-      margin-top: 0;
-      margin-bottom: 25px;
-      letter-spacing: 0.5px;
-      text-transform: uppercase;
-    }
-
-    h2 {
-      text-align: center;
-      color: #2c3e50;
-      font-size: 18px;
-      margin-bottom: 20px;
-      font-weight: 600;
-    }
-
-    input[type="text"] {
-      width: 100%;
-      padding: 12px 14px;
-      margin: 8px 0 16px 0;
-      border: 1px solid #cbd5e1;
-      border-radius: 4px;
-      box-sizing: border-box;
-      font-size: 14px;
-      background-color: #fafbfc;
-      transition: border-color 0.2s;
-    }
-
-    input[type="text"]:focus {
-      border-color: #004c8f;
-      outline: none;
-      background-color: #ffffff;
-    }
-
-    button {
-      width: 100%;
-      background-color: #004c8f;
-      color: white;
-      border: none;
-      padding: 12px;
-      font-size: 15px;
-      font-weight: 600;
-      border-radius: 4px;
-      cursor: pointer;
-      margin-top: 5px;
-      transition: background-color 0.2s;
-    }
-
-    button:hover {
-      background-color: #003366;
-    }
-
-    button:disabled {
-      cursor: not-allowed;
-    }
-
-    .option-btn {
-      background-color: #ffffff;
-      color: #1e293b;
-      border: 1px solid #cbd5e1;
-      margin-bottom: 10px;
-      text-align: left;
-      font-weight: 500;
-      padding: 12px 16px;
-      border-radius: 4px;
-      box-shadow: none;
-    }
-
-    .option-btn:hover:not(:disabled) {
-      background-color: #f8fafc;
-      border-color: #004c8f;
-      color: #004c8f;
-    }
-
-    .option-correct {
-      background-color: #dcfce7 !important;
-      color: #14532d !important;
-      border: 2px solid #16a34a !important;
-      font-weight: 700 !important;
-      opacity: 1 !important;
-    }
-
-    .option-wrong {
-      background-color: #fee2e2 !important;
-      color: #7f1d1d !important;
-      border: 2px solid #dc2626 !important;
-      font-weight: 700 !important;
-      opacity: 1 !important;
-    }
-
-    .explanation-box {
-      background-color: #f0f9ff;
-      border: 1px solid #7dd3fc;
-      border-left: 4px solid #0284c7;
-      color: #0f172a;
-      padding: 12px 14px;
-      border-radius: 4px;
-      margin-top: 12px;
-      font-size: 13px;
-      line-height: 1.5;
-    }
-
-    .explanation-title {
-      font-weight: 700;
-      color: #0369a1;
-      margin-bottom: 4px;
-      font-size: 13px;
-    }
-
-    .hidden {
-      display: none !important;
-    }
-
-    .status-msg {
-      text-align: center;
-      font-style: italic;
-      color: #64748b;
-      font-size: 13px;
-      margin-top: 15px;
-    }
-
-    ul {
-      list-style-type: none;
-      padding: 0;
-      margin: 0;
-    }
-
-    li {
-      background: #f8fafc;
-      margin: 6px 0;
-      padding: 10px 14px;
-      border-radius: 4px;
-      border: 1px solid #e2e8f0;
-      font-size: 14px;
-    }
-
-    .my-stats {
-      background: #f0f7ff;
-      border: 1px solid #bae6fd;
-      padding: 12px 16px;
-      border-radius: 4px;
-      margin-bottom: 15px;
-      color: #0369a1;
-      font-size: 14px;
-    }
-
-    .my-stats p {
-      margin: 4px 0;
-    }
-
-    /* Rules Container Styling - Corporate Notice Box */
-    .rules-card {
-      background-color: #fffbeb;
-      border: 1px solid #fde68a;
-      color: #92400e;
-      padding: 16px;
-      border-radius: 4px;
-      margin-top: 25px;
-    }
-
-    .rules-card h3 {
-      margin-top: 0;
-      margin-bottom: 8px;
-      color: #92400e;
-      font-size: 14px;
-      text-align: left;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.3px;
-    }
-
-    .rules-card ol {
-      margin: 0;
-      padding-left: 18px;
-    }
-
-    .rules-card li {
-      background: transparent !important;
-      border: none !important;
-      padding: 2px 0 !important;
-      margin: 2px 0 !important;
-      font-size: 12px;
-      line-height: 1.5;
-      color: #92400e;
-    }
-
-    /* Professional Badge Boxes */
-    .badge-box {
-      background: #f0f7ff;
-      border: 1px solid #bae6fd;
-      padding: 10px;
-      border-radius: 4px;
-      text-align: center;
-      margin-bottom: 15px;
-      font-weight: 600;
-      color: #0369a1;
-      font-size: 13px;
-    }
-
-    .voice-bar {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 8px;
-      background: #eff6ff;
-      border: 1px solid #bfdbfe;
-      padding: 8px 12px;
-      border-radius: 4px;
-      margin-bottom: 12px;
-      font-size: 12px;
-      color: #1e3a8a;
-    }
-
-    .voice-action-btn {
-      width: auto;
-      padding: 6px 10px;
-      font-size: 12px;
-      margin: 0;
-      white-space: nowrap;
-    }
-  </style>
+  <!-- Shared & Participant Stylesheets -->
+  <link rel="stylesheet" href="/css/project.css" />
+  <link rel="stylesheet" href="/css/participant.css" />
+  <script src="/js/project.js" defer></script>
 </head>
 <body>
 
@@ -265,7 +15,7 @@
     <h1>State Bank Academy</h1>
 
     <!-- Floating Paper Mode Timer Badge -->
-    <div id="paper-timer-container" class="hidden badge-box" style="background: #fef2f2; border-color: #fecaca; color: #991b1b;">
+    <div id="paper-timer-container" class="hidden badge-box paper-timer-badge">
       ⏳ Paper Exam Time Remaining: <span id="paper-timer-display">02:00</span>
     </div>
 
@@ -274,15 +24,44 @@
       <h2>Participant Portal Login</h2>
       <input type="text" id="room-input" placeholder="Enter Room ID" class="hidden" />
       <input type="text" id="name-input" placeholder="Enter Your Full Name" autofocus />
+
+      <!-- 4-Digit Unique Student PIN Keypad -->
+      <div class="pin-section">
+        <span class="pin-label">
+          <span data-icon="key" class="w-4 h-4"></span>
+          <span>Pick a 4-Digit PIN (uniquely tracks your NEET attempts)</span>
+        </span>
+        <div class="pin-boxes" id="pin-boxes">
+          <div class="pin-dot" data-idx="0"></div>
+          <div class="pin-dot" data-idx="1"></div>
+          <div class="pin-dot" data-idx="2"></div>
+          <div class="pin-dot" data-idx="3"></div>
+        </div>
+        <div class="pin-keypad" id="pin-keypad">
+          <button type="button" class="pin-key" data-digit="1">1</button>
+          <button type="button" class="pin-key" data-digit="2">2</button>
+          <button type="button" class="pin-key" data-digit="3">3</button>
+          <button type="button" class="pin-key" data-digit="4">4</button>
+          <button type="button" class="pin-key" data-digit="5">5</button>
+          <button type="button" class="pin-key" data-digit="6">6</button>
+          <button type="button" class="pin-key" data-digit="7">7</button>
+          <button type="button" class="pin-key" data-digit="8">8</button>
+          <button type="button" class="pin-key" data-digit="9">9</button>
+          <button type="button" class="pin-key action-key" data-action="clear">Clear</button>
+          <button type="button" class="pin-key" data-digit="0">0</button>
+          <button type="button" class="pin-key action-key" data-action="back">⌫</button>
+        </div>
+      </div>
+
       <button id="join-btn">Proceed to Session</button>
-      <p id="error-msg" style="color: #dc2626; text-align: center; font-size: 12px; margin-top: 8px;"></p>
+      <p id="error-msg" class="error-text"></p>
 
       <!-- Quiz Rules Box -->
       <div class="rules-card">
         <h3>📋 Instructions & Guidelines</h3>
         <ol>
           <li>Connect to the official secure network</li>
-          <li>Enter your verified full name accurately</li>
+          <li>Enter your verified full name and 4-digit PIN accurately</li>
           <li>Time allotted to answer the question is max 20 seconds</li>
           <li>Full score i.e. 15 marks awarded if correct answer in 10 seconds</li>
           <li>Score 10 is awarded if correct answer in 11-15 seconds</li>
@@ -300,9 +79,9 @@
     </div>
 
     <!-- Reading Phase Screen (5-Min Chapter Review) -->
-    <div id="reading-box" class="hidden" style="text-align: center;">
+    <div id="reading-box" class="hidden centered-box">
       <h2>📖 Assigned Chapter Reading</h2>
-      <div id="reading-timer-banner" style="background: #fef3c7; border: 1px solid #fde68a; color: #78350f; padding: 10px; border-radius: 4px; font-weight: bold; margin-bottom: 12px; font-size: 14px;">
+      <div id="reading-timer-banner" class="reading-timer-banner">
         ⏱️ Time Remaining to Read: <span id="reading-countdown">05:00</span>
       </div>
 
@@ -311,7 +90,7 @@
         <button type="button" id="toggle-voice-btn" class="voice-action-btn">Pause Voice</button>
       </div>
 
-      <div id="chapter-content-box" style="background: #f8fafc; border: 1px solid #cbd5e1; padding: 16px; border-radius: 4px; max-height: 260px; overflow-y: auto; font-size: 13px; line-height: 1.6; margin-bottom: 15px; text-align: left; color: #1e293b;">
+      <div id="chapter-content-box" class="chapter-content-box">
         Loading chapter material...
       </div>
       <p class="status-msg">Background music is paused during reading and will resume when the quiz starts.</p>
@@ -323,10 +102,10 @@
         Current Score: <span id="live-my-score">0</span> pts
       </div>
 
-      <h3 id="question-text" style="font-size: 15px; font-weight: 600; line-height: 1.4; color: #1e293b; margin-top: 0;">Loading question...</h3>
-      <div id="timer-container" style="display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: #64748b; margin-bottom: 15px;">
+      <h3 id="question-text" class="question-heading">Loading question...</h3>
+      <div id="timer-container" class="question-meta-bar">
         <span>Assessment Round</span>
-        <span><strong>Time Left:</strong> <span id="timer-display" style="color: #dc2626; font-weight: 700;">15</span>s</span>
+        <span><strong>Time Left:</strong> <span id="timer-display" class="timer-countdown">15</span>s</span>
       </div>
       <div id="options-container"></div>
       <p id="answer-status" class="status-msg"></p>
@@ -336,7 +115,7 @@
       </div>
     </div>
 
-    <!-- 4. Scoreboard / Leaderboard View -->
+    <!-- 4. Scoreboard / Leaderboard + End-of-Quiz Summary View -->
     <div id="scoreboard-box" class="hidden">
       <h2 id="scoreboard-title">Performance Leaderboard</h2>
 
@@ -348,15 +127,27 @@
 
       <ul id="score-list"></ul>
 
-      <div id="manual-wait-notice" class="hidden" style="text-align: center; margin-top: 15px;">
+      <div id="manual-wait-notice" class="hidden manual-wait-notice">
         <p class="status-msg">⏳ Please wait for the host to dispatch the next question...</p>
+      </div>
+
+      <!-- End-of-Quiz Question-by-Question Review Summary -->
+      <div id="quiz-summary-section" class="summary-section hidden">
+        <h3 class="summary-heading">📘 Quiz Review Summary</h3>
+        <div id="quiz-summary-list"></div>
+      </div>
+
+      <!-- Longitudinal Progress & Weak Chapters Card -->
+      <div id="participant-progress-section" class="progress-section hidden">
+        <h3 class="summary-heading">📈 Your Progress & Recommended Chapters</h3>
+        <div id="participant-progress-content"></div>
       </div>
     </div>
 
     <!-- Final Game Over Container -->
-    <div id="game-over-box" class="hidden" style="text-align: center; padding: 15px 0;">
+    <div id="game-over-box" class="hidden game-over-box">
       <h2>Assessment Completed</h2>
-      <p style="color: #64748b; font-size: 14px;">Thank you for your participation.</p>
+      <p class="game-over-subtitle">Thank you for your participation.</p>
       <div id="final-score-display"></div>
     </div>
 
@@ -367,848 +158,9 @@
   <audio id="correct-sfx" src="/sounds/correct.mp3" preload="auto"></audio>
   <audio id="wrong-sfx" src="/sounds/wrong.mp3" preload="auto"></audio>
 
-  <!-- Socket.io Script -->
+  <!-- Socket.io & Participant Client Script -->
   <script src="/socket.io/socket.io.js"></script>
-  <script>
-    const socket = io();
-
-    // Audio Elements
-    const bgMusic = document.getElementById('bg-music');
-    const correctSfx = document.getElementById('correct-sfx');
-    const wrongSfx = document.getElementById('wrong-sfx');
-
-    // DOM Elements
-    const joinBox = document.getElementById('join-box');
-    const waitingBox = document.getElementById('waiting-box');
-    const questionBox = document.getElementById('question-box');
-    const scoreboardBox = document.getElementById('scoreboard-box');
-
-    const roomInput = document.getElementById('room-input');
-    const nameInput = document.getElementById('name-input');
-    const joinBtn = document.getElementById('join-btn');
-    const errorMsg = document.getElementById('error-msg');
-    const playerDisplayName = document.getElementById('player-display-name');
-
-    const voiceoverBar = document.getElementById('voiceover-bar');
-    const voiceoverStatus = document.getElementById('voiceover-status');
-    const toggleVoiceBtn = document.getElementById('toggle-voice-btn');
-
-    const questionText = document.getElementById('question-text');
-    const timerContainer = document.getElementById('timer-container');
-    const timerDisplay = document.getElementById('timer-display');
-    const optionsContainer = document.getElementById('options-container');
-    const answerStatus = document.getElementById('answer-status');
-    const explanationBox = document.getElementById('explanation-box');
-    const explanationText = document.getElementById('explanation-text');
-    const scoreList = document.getElementById('score-list');
-
-    const paperTimerContainer = document.getElementById('paper-timer-container');
-    const paperTimerDisplay = document.getElementById('paper-timer-display');
-
-    const urlParams = new URLSearchParams(window.location.search);
-    const roomParam = urlParams.get('room');
-    const modeParam = urlParams.get('mode');
-    const totalParam = urlParams.get('total');
-
-    function isChapterMode(mode) {
-      return mode === 'chapter_rapid' || mode === 'chapter_paper';
-    }
-
-    function splitQuestionAndExplanation(rawQuestion) {
-      const str = String(rawQuestion || '');
-      const delimiter = '||EXP||';
-      const idx = str.indexOf(delimiter);
-      if (idx === -1) {
-        return { question: str.trim(), explanation: '' };
-      }
-      return {
-        question: str.slice(0, idx).trim(),
-        explanation: str.slice(idx + delimiter.length).trim()
-      };
-    }
-
-    function resetExplanationBox() {
-      if (explanationBox) explanationBox.classList.add('hidden');
-      if (explanationText) explanationText.textContent = '';
-    }
-
-    function revealExplanationBox() {
-      if (!currentQuestionExplanation) {
-        resetExplanationBox();
-        return;
-      }
-      if (explanationText) explanationText.textContent = currentQuestionExplanation;
-      if (explanationBox) explanationBox.classList.remove('hidden');
-    }
-
-    function applyAnswerHighlight(isCorrect, correctAnswerIndex) {
-      const buttons = Array.from(optionsContainer.querySelectorAll('button.option-btn'));
-      buttons.forEach((btn, idx) => {
-        btn.disabled = true;
-        const baseLabel = btn.dataset.baseLabel || btn.textContent;
-        btn.classList.remove('option-correct', 'option-wrong');
-
-        if (typeof correctAnswerIndex === 'number' && idx === correctAnswerIndex) {
-          btn.classList.add('option-correct');
-          btn.textContent = `✓ ${baseLabel}`;
-        } else if (btn === selectedBtnRef) {
-          if (isCorrect) {
-            btn.classList.add('option-correct');
-            btn.textContent = `✓ ${baseLabel}`;
-          } else {
-            btn.classList.add('option-wrong');
-            btn.textContent = `✗ ${baseLabel}`;
-          }
-        }
-      });
-    }
-
-    let currentRoomId = '';
-    let currentPlayerName = '';
-    let hasJoinedOnce = false;
-    let selectedBtnRef = null;
-    let currentQuestionExplanation = '';
-    let lastRenderedRapidQuestionKey = '';
-    let roomGameMode = modeParam || 'manual';
-    let isChapterVoiceOverMode = isChapterMode(roomGameMode);
-    let paperInterval = null;
-    let readingInterval = null;
-    let paperStartTime = 0;
-
-    // Voice-over & reading state
-    let currentPlainChapterText = '';
-    let chapterSentences = [];
-    let currentSentenceIndex = 0;
-    let voiceLang = 'en-IN';
-    let voiceRate = 0.95;
-    let isSpeakingChapter = false;
-    let isVoicePausedByUser = false;
-    let isInReadingPhase = false;
-    let hasSpokenChapterOnReadingStart = false;
-    let resumeSpeakTimeout = null;
-
-    if (roomParam) { roomInput.value = roomParam; }
-    if (totalParam) {
-      const totalCountEl = document.getElementById('total-questions-count');
-      if (totalCountEl) { totalCountEl.textContent = totalParam; }
-    }
-
-    function pauseBgMusic() {
-      if (bgMusic && !bgMusic.paused) {
-        bgMusic.pause();
-      }
-    }
-
-    function resumeBgMusic() {
-      if (isInReadingPhase || isSpeakingChapter) return;
-      if (bgMusic) {
-        bgMusic.volume = 1.0;
-        bgMusic.play().catch(err => console.log('BG Music resume prevented:', err));
-      }
-    }
-
-    function htmlToPlainText(htmlOrText) {
-      const temp = document.createElement('div');
-      temp.innerHTML = htmlOrText || '';
-      return (temp.textContent || temp.innerText || '').replace(/\s+/g, ' ').trim();
-    }
-
-    function buildChapterSentences(plainText) {
-      if (!plainText) return [];
-      const rawParts = plainText.match(/[^.!?;\n]+[.!?;\n]+(\s|$)|[^.!?;\n]+$/g) || [plainText];
-      return rawParts.map(s => s.replace(/\s+/g, ' ').trim()).filter(Boolean);
-    }
-
-    function getPreferredVoice(lang = 'en-IN') {
-      if (!('speechSynthesis' in window)) return null;
-      const voices = window.speechSynthesis.getVoices() || [];
-      return voices.find((v) => v.lang && v.lang.toLowerCase().startsWith(lang.toLowerCase())) || null;
-    }
-
-    function updateVoiceButtonLabel() {
-      if (!toggleVoiceBtn) return;
-      if (isSpeakingChapter) {
-        toggleVoiceBtn.textContent = 'Pause Voice';
-      } else if (chapterSentences.length > 0 && currentSentenceIndex > 0 && currentSentenceIndex < chapterSentences.length) {
-        toggleVoiceBtn.textContent = `Resume (Part ${currentSentenceIndex + 1}/${chapterSentences.length})`;
-      } else if (chapterSentences.length > 0) {
-        toggleVoiceBtn.textContent = 'Play / Replay Voice';
-      } else {
-        toggleVoiceBtn.textContent = 'Play / Pause Voice';
-      }
-    }
-
-    function clearPendingSpeakTimeout() {
-      if (resumeSpeakTimeout) {
-        clearTimeout(resumeSpeakTimeout);
-        resumeSpeakTimeout = null;
-      }
-    }
-
-    function speakSentenceAt(index) {
-      if (!('speechSynthesis' in window)) return;
-      if (!chapterSentences || chapterSentences.length === 0) return;
-
-      if (index >= chapterSentences.length) {
-        isSpeakingChapter = false;
-        isVoicePausedByUser = false;
-        currentSentenceIndex = 0;
-        updateVoiceButtonLabel();
-        if (voiceoverStatus) {
-          voiceoverStatus.textContent = '✅ Narration complete — displaying questions...';
-        }
-        if (isInReadingPhase && isChapterVoiceOverMode && currentRoomId) {
-          socket.emit('chapter_voiceover_finished', { roomId: currentRoomId });
-        }
-        finishReadingPhaseAndResumeMusic();
-        return;
-      }
-
-      const safeIndex = Math.max(0, index);
-      currentSentenceIndex = safeIndex;
-      isSpeakingChapter = true;
-      isVoicePausedByUser = false;
-      pauseBgMusic();
-      updateVoiceButtonLabel();
-
-      if (voiceoverStatus) {
-        voiceoverStatus.textContent = `🔊 Reading part ${safeIndex + 1} of ${chapterSentences.length} (music paused)...`;
-      }
-
-      const sentence = chapterSentences[safeIndex];
-      const utterance = new SpeechSynthesisUtterance(sentence);
-      utterance.lang = voiceLang;
-      utterance.rate = voiceRate;
-
-      const matchedVoice = getPreferredVoice(voiceLang);
-      if (matchedVoice) utterance.voice = matchedVoice;
-
-      utterance.onstart = () => {
-        currentSentenceIndex = safeIndex;
-        updateVoiceButtonLabel();
-      };
-
-      utterance.onend = () => {
-        if (isVoicePausedByUser || !isSpeakingChapter) {
-          return;
-        }
-        const nextIdx = safeIndex + 1;
-        currentSentenceIndex = nextIdx;
-        speakSentenceAt(nextIdx);
-      };
-
-      utterance.onerror = (event) => {
-        if (event && (event.error === 'interrupted' || event.error === 'canceled')) {
-          return;
-        }
-        isSpeakingChapter = false;
-        updateVoiceButtonLabel();
-        if (voiceoverStatus) {
-          voiceoverStatus.textContent = `⚠️ Voice paused at part ${safeIndex + 1} — click Play`;
-        }
-        if (!isInReadingPhase) {
-          resumeBgMusic();
-        }
-      };
-
-      window.speechSynthesis.speak(utterance);
-    }
-
-    function pauseChapterVoiceOver({ resumeMusic = false } = {}) {
-      clearPendingSpeakTimeout();
-      isVoicePausedByUser = true;
-      isSpeakingChapter = false;
-
-      if ('speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
-
-      updateVoiceButtonLabel();
-      const partNum = Math.min(currentSentenceIndex + 1, Math.max(chapterSentences.length, 1));
-      if (voiceoverStatus) {
-        voiceoverStatus.textContent = isInReadingPhase
-          ? `⏸️ Paused at part ${partNum} of ${Math.max(chapterSentences.length, 1)} (music stays paused until reading ends)`
-          : '⏸️ Voice paused';
-      }
-
-      if (resumeMusic && !isInReadingPhase) {
-        resumeBgMusic();
-      }
-    }
-
-    function resetChapterVoiceOverState({ resumeMusic = false } = {}) {
-      clearPendingSpeakTimeout();
-      isVoicePausedByUser = true;
-      isSpeakingChapter = false;
-      chapterSentences = [];
-      currentSentenceIndex = 0;
-
-      if ('speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
-
-      updateVoiceButtonLabel();
-      if (voiceoverStatus) {
-        voiceoverStatus.textContent = isInReadingPhase
-          ? '🔇 Voice-over stopped (music stays paused until reading ends)'
-          : '🔇 Voice-over stopped';
-      }
-
-      if (resumeMusic && !isInReadingPhase) {
-        resumeBgMusic();
-      }
-    }
-
-    function speakShortPrompt(message, lang = 'en-IN', rate = 0.98) {
-      if (!('speechSynthesis' in window) || !message) return;
-      clearPendingSpeakTimeout();
-      pauseBgMusic();
-      window.speechSynthesis.cancel();
-
-      const utterance = new SpeechSynthesisUtterance(message);
-      utterance.lang = lang;
-      utterance.rate = rate;
-      const voice = getPreferredVoice(lang);
-      if (voice) utterance.voice = voice;
-
-      utterance.onend = () => {
-        if (!isInReadingPhase && !isChapterVoiceOverMode) {
-          resumeBgMusic();
-        }
-      };
-
-      window.speechSynthesis.speak(utterance);
-    }
-
-    function speakChapterText(plainText, lang = 'en-IN', rate = 0.95, startIndex = 0) {
-      if (!('speechSynthesis' in window) || !plainText) return;
-
-      clearPendingSpeakTimeout();
-      voiceLang = lang;
-      voiceRate = rate;
-
-      if (chapterSentences.length === 0) {
-        chapterSentences = buildChapterSentences(plainText);
-      }
-      if (chapterSentences.length === 0) return;
-
-      isVoicePausedByUser = true;
-      isSpeakingChapter = false;
-      window.speechSynthesis.cancel();
-
-      const targetIdx = Math.max(0, Math.min(startIndex, chapterSentences.length - 1));
-      resumeSpeakTimeout = setTimeout(() => {
-        resumeSpeakTimeout = null;
-        speakSentenceAt(targetIdx);
-      }, 60);
-    }
-
-    function finishReadingPhaseAndResumeMusic() {
-      isInReadingPhase = false;
-      if (readingInterval) {
-        clearInterval(readingInterval);
-        readingInterval = null;
-      }
-      resetChapterVoiceOverState({ resumeMusic: true });
-      const readingBox = document.getElementById('reading-box');
-      if (readingBox) readingBox.classList.add('hidden');
-    }
-
-    if (toggleVoiceBtn) {
-      toggleVoiceBtn.addEventListener('click', () => {
-        if (isSpeakingChapter) {
-          pauseChapterVoiceOver({ resumeMusic: false });
-        } else if (currentPlainChapterText) {
-          speakChapterText(currentPlainChapterText, voiceLang, voiceRate, currentSentenceIndex);
-        }
-      });
-    }
-
-    window.addEventListener('beforeunload', () => {
-      resetChapterVoiceOverState({ resumeMusic: false });
-    });
-
-    function playSoundEffect(audioElement) {
-      if (!audioElement) return;
-      if (bgMusic && !bgMusic.paused) { bgMusic.volume = 0.2; }
-      audioElement.currentTime = 0;
-      audioElement.play().catch(err => console.log('SFX Play error:', err));
-      audioElement.onended = () => {
-        if (bgMusic && !isInReadingPhase && !isSpeakingChapter) {
-          bgMusic.volume = 1.0;
-        }
-      };
-    }
-
-    socket.on('connect', () => {
-      if (hasJoinedOnce && currentRoomId && currentPlayerName) {
-        socket.emit('join_room', { roomId: currentRoomId, name: currentPlayerName });
-        socket.emit('join_teacher_lobby', { roomId: currentRoomId, name: currentPlayerName });
-      }
-    });
-
-    joinBtn.addEventListener('click', () => {
-      const roomId = roomInput.value.trim();
-      const name = nameInput.value.trim();
-
-      if (!roomId) {
-        errorMsg.textContent = 'Invalid session link. Please re-scan the QR code.';
-        return;
-      }
-      if (!name) {
-        errorMsg.textContent = 'Please enter your full name.';
-        return;
-      }
-
-      if (bgMusic) {
-        bgMusic.load();
-      }
-
-      currentRoomId = roomId;
-      currentPlayerName = name;
-      hasJoinedOnce = true;
-
-      if (isChapterVoiceOverMode) {
-        pauseBgMusic();
-        const modeLabel = roomGameMode === 'chapter_paper' ? 'Chapter Paper Quiz' : 'Chapter Rapid Fire';
-        speakShortPrompt(
-          `Welcome ${name}. You have joined ${modeLabel}. Your chapter will be read aloud when the reading phase starts.`
-        );
-      } else if (bgMusic) {
-        bgMusic.volume = 1.0;
-        bgMusic.play().catch(err => console.log('Autoplay prevented:', err));
-      }
-
-      socket.emit('join_room', { roomId, name });
-      socket.emit('join_teacher_lobby', { roomId, name });
-
-      playerDisplayName.textContent = name;
-      joinBox.classList.add('hidden');
-      waitingBox.classList.remove('hidden');
-    });
-
-    socket.on('lobby_update', (data) => {
-      if (!hasJoinedOnce) return;
-      if (data && data.mode) {
-        roomGameMode = data.mode;
-        isChapterVoiceOverMode = isChapterMode(roomGameMode);
-        if (isChapterVoiceOverMode) pauseBgMusic();
-      }
-      if (data && data.totalQuestions) {
-        const totalCountEl = document.getElementById('total-questions-count');
-        if (totalCountEl) { totalCountEl.textContent = data.totalQuestions; }
-      }
-    });
-
-    socket.on('joined_successfully', ({ roomId, name, mode }) => {
-      playerDisplayName.textContent = name;
-      joinBox.classList.add('hidden');
-      if (!isInReadingPhase && questionBox.classList.contains('hidden') && scoreboardBox.classList.contains('hidden')) {
-        waitingBox.classList.remove('hidden');
-      }
-      if (mode) {
-        roomGameMode = mode;
-        isChapterVoiceOverMode = isChapterMode(roomGameMode);
-        if (isChapterVoiceOverMode) pauseBgMusic();
-      }
-    });
-
-    socket.on('error_msg', (msg) => { errorMsg.textContent = msg; });
-
-    socket.on('start_reading_phase', ({ chapterText, readingTime }) => {
-      isInReadingPhase = true;
-      hasSpokenChapterOnReadingStart = false;
-      currentSentenceIndex = 0;
-      isVoicePausedByUser = false;
-      pauseBgMusic();
-
-      document.getElementById('join-box').classList.add('hidden');
-      document.getElementById('waiting-box').classList.add('hidden');
-      document.getElementById('question-box').classList.add('hidden');
-      document.getElementById('scoreboard-box').classList.add('hidden');
-
-      const readingBox = document.getElementById('reading-box');
-      if (readingBox) readingBox.classList.remove('hidden');
-
-      const contentBox = document.getElementById('chapter-content-box');
-      if (contentBox) contentBox.innerHTML = chapterText;
-
-      currentPlainChapterText = htmlToPlainText(chapterText);
-      chapterSentences = buildChapterSentences(currentPlainChapterText);
-      updateVoiceButtonLabel();
-
-      if (isChapterVoiceOverMode && currentPlainChapterText) {
-        if (voiceoverBar) voiceoverBar.classList.remove('hidden');
-        if (!hasSpokenChapterOnReadingStart) {
-          hasSpokenChapterOnReadingStart = true;
-          speakChapterText(currentPlainChapterText, 'en-IN', 0.95, 0);
-        }
-      } else if (voiceoverBar) {
-        voiceoverBar.classList.add('hidden');
-      }
-
-      let timeLeft = readingTime || 300;
-      const countdownEl = document.getElementById('reading-countdown');
-
-      if (readingInterval) clearInterval(readingInterval);
-      readingInterval = setInterval(() => {
-        const mins = Math.floor(timeLeft / 60);
-        const secs = timeLeft % 60;
-        if (countdownEl) {
-          countdownEl.textContent = `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
-        }
-
-        if (timeLeft <= 0) {
-          finishReadingPhaseAndResumeMusic();
-        }
-        timeLeft--;
-      }, 1000);
-    });
-
-    socket.on('quiz_started', () => {
-      finishReadingPhaseAndResumeMusic();
-    });
-
-    socket.on('display_question', (data) => {
-      finishReadingPhaseAndResumeMusic();
-      selectedBtnRef = null;
-      resetExplanationBox();
-
-      if (paperInterval) clearInterval(paperInterval);
-      if (paperTimerContainer) paperTimerContainer.classList.add('hidden');
-
-      waitingBox.classList.add('hidden');
-      scoreboardBox.classList.add('hidden');
-      questionBox.classList.remove('hidden');
-
-      if (timerContainer) { timerContainer.style.display = 'flex'; }
-
-      const parsed = splitQuestionAndExplanation(data.question);
-      currentQuestionExplanation = parsed.explanation;
-
-      answerStatus.textContent = '';
-      questionText.textContent = `Q${data.questionNumber}: ${parsed.question}`;
-
-      optionsContainer.innerHTML = '';
-      data.options.forEach((opt, index) => {
-        const btn = document.createElement('button');
-        btn.className = 'option-btn';
-        btn.dataset.baseLabel = opt;
-        btn.textContent = opt;
-        btn.addEventListener('click', () => submitAnswer(index, btn));
-        optionsContainer.appendChild(btn);
-      });
-    });
-
-    socket.on('next_rapid_question', (data) => {
-      const parsed = splitQuestionAndExplanation(data.question);
-      const questionKey = `${data.questionIndex}::${parsed.question}`;
-      const isSameQuestion = (questionKey === lastRenderedRapidQuestionKey) && !questionBox.classList.contains('hidden');
-      lastRenderedRapidQuestionKey = questionKey;
-
-      finishReadingPhaseAndResumeMusic();
-
-      if (paperInterval) clearInterval(paperInterval);
-      if (paperTimerContainer) paperTimerContainer.classList.add('hidden');
-
-      const totalCountEl = document.getElementById('total-questions-count');
-      if (totalCountEl && data.total) { totalCountEl.textContent = data.total; }
-
-      waitingBox.classList.add('hidden');
-      scoreboardBox.classList.add('hidden');
-      questionBox.classList.remove('hidden');
-
-      if (timerContainer) { timerContainer.style.display = 'flex'; }
-
-      if (isSameQuestion && optionsContainer.children.length > 0) {
-        return;
-      }
-
-      selectedBtnRef = null;
-      currentQuestionExplanation = parsed.explanation;
-      resetExplanationBox();
-      answerStatus.textContent = '';
-      questionText.textContent = `Q${data.questionIndex}/${data.total}: ${parsed.question}`;
-
-      optionsContainer.innerHTML = '';
-      data.options.forEach((opt, index) => {
-        const btn = document.createElement('button');
-        btn.className = 'option-btn';
-        btn.dataset.baseLabel = opt;
-        btn.textContent = opt;
-        btn.addEventListener('click', () => submitRapidAnswer(index, btn));
-        optionsContainer.appendChild(btn);
-      });
-    });
-
-    function submitAnswer(selectedIndex, clickedBtn) {
-      selectedBtnRef = clickedBtn;
-      const buttons = optionsContainer.querySelectorAll('button');
-      buttons.forEach(btn => btn.disabled = true);
-      clickedBtn.style.backgroundColor = '#fef3c7';
-      clickedBtn.style.color = '#78350f';
-      clickedBtn.style.borderColor = '#f59e0b';
-
-      socket.emit('submit_answer', { roomId: currentRoomId, selectedOption: selectedIndex });
-    }
-
-    function submitRapidAnswer(selectedIndex, clickedBtn) {
-      selectedBtnRef = clickedBtn;
-      const buttons = optionsContainer.querySelectorAll('button');
-      buttons.forEach(btn => btn.disabled = true);
-      clickedBtn.style.backgroundColor = '#fef3c7';
-      clickedBtn.style.color = '#78350f';
-      clickedBtn.style.borderColor = '#f59e0b';
-
-      socket.emit('submit_rapid_answer', { roomId: currentRoomId, optionIndex: selectedIndex });
-    }
-
-    socket.on('display_paper_quiz', ({ questions }) => {
-      finishReadingPhaseAndResumeMusic();
-      resetExplanationBox();
-
-      waitingBox.classList.add('hidden');
-      scoreboardBox.classList.add('hidden');
-      questionBox.classList.remove('hidden');
-
-      const safeQuestions = Array.isArray(questions) ? questions : [];
-      paperStartTime = Date.now();
-
-      if (timerContainer) { timerContainer.style.display = 'none'; }
-      if (paperTimerContainer) {
-        paperTimerContainer.classList.remove('hidden');
-        paperTimerContainer.style.display = 'block';
-      }
-
-      let paperTimeLeft = Math.max(safeQuestions.length * 30, 120);
-
-      if (paperInterval) {
-        clearInterval(paperInterval);
-        paperInterval = null;
-      }
-
-      if (paperTimerDisplay) {
-        const initMins = Math.floor(paperTimeLeft / 60);
-        const initSecs = paperTimeLeft % 60;
-        paperTimerDisplay.textContent = `${initMins.toString().padStart(2, '0')}:${initSecs.toString().padStart(2, '0')}`;
-      }
-
-      paperInterval = setInterval(() => {
-        paperTimeLeft--;
-        const displaySecs = Math.max(0, paperTimeLeft);
-        const mins = Math.floor(displaySecs / 60);
-        const secs = displaySecs % 60;
-        if (paperTimerDisplay) {
-          paperTimerDisplay.textContent = `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
-        }
-        if (paperTimeLeft <= 0) {
-          clearInterval(paperInterval);
-          paperInterval = null;
-          window.submitPaperAnswers(true);
-        }
-      }, 1000);
-
-      questionText.innerHTML = `<h3 style="color: #004c8f; text-align: center; margin-bottom: 5px;">📝 Chapter Paper Exam</h3>`;
-
-      let htmlContent = '';
-      safeQuestions.forEach((q, qIndex) => {
-        const parsed = splitQuestionAndExplanation(q.question);
-        const optionsHtml = (q.options || []).map((opt, optIdx) => `
-          <label style="display: block; margin: 6px 0; cursor: pointer; padding: 8px 12px; background: #ffffff; border-radius: 4px; border: 1px solid #cbd5e1; font-size: 13px;">
-            <input type="radio" name="paper-q-${qIndex}" value="${optIdx}" style="margin-right: 8px;"> ${opt}
-          </label>
-        `).join('');
-
-        htmlContent += `
-          <div style="background: #f8fafc; padding: 14px; margin-bottom: 14px; border-radius: 4px; border: 1px solid #e2e8f0;">
-            <p style="margin-top: 0; font-weight: 600; font-size: 13px;">Q${qIndex + 1}: ${parsed.question}</p>
-            ${optionsHtml}
-          </div>
-        `;
-      });
-
-      htmlContent += `<button type="button" onclick="submitPaperAnswers(false)" style="background-color: #16a34a; margin-top: 10px;">Submit Paper</button>`;
-      optionsContainer.innerHTML = htmlContent;
-
-      window.submitPaperAnswers = function(forceSubmit = false) {
-        if (paperInterval) {
-          clearInterval(paperInterval);
-          paperInterval = null;
-        }
-        if (paperTimerContainer) paperTimerContainer.classList.add('hidden');
-
-        const userAnswers = {};
-        let answeredCount = 0;
-
-        safeQuestions.forEach((_, qIndex) => {
-          const selected = document.querySelector(`input[name="paper-q-${qIndex}"]:checked`);
-          if (selected) {
-            userAnswers[qIndex] = parseInt(selected.value, 10);
-            answeredCount++;
-          } else {
-            userAnswers[qIndex] = null;
-          }
-        });
-
-        if (!forceSubmit && answeredCount === 0 && !confirm('You have not answered any questions. Do you still want to submit?')) {
-          return;
-        }
-
-        const timeTaken = Math.floor((Date.now() - paperStartTime) / 1000);
-
-        socket.emit('submit_paper_answers', {
-          roomId: currentRoomId,
-          answers: userAnswers,
-          timeTaken: timeTaken
-        });
-      };
-    });
-
-    socket.on('paper_submitted_success', ({ score, total, timeTaken }) => {
-      if (paperInterval) clearInterval(paperInterval);
-      if (paperTimerContainer) paperTimerContainer.classList.add('hidden');
-
-      questionBox.classList.add('hidden');
-      scoreboardBox.classList.remove('hidden');
-
-      const manualNotice = document.getElementById('manual-wait-notice');
-      if (manualNotice) manualNotice.classList.add('hidden');
-
-      const myScoreEl = document.getElementById('my-score');
-      if (myScoreEl) myScoreEl.textContent = score;
-
-      const myTotalTimeEl = document.getElementById('my-total-time');
-      if (myTotalTimeEl) myTotalTimeEl.textContent = timeTaken || 0;
-
-      answerStatus.textContent = `Quiz Completed! You scored ${score} out of ${total * 15} points.`;
-      const scoreboardTitle = document.getElementById('scoreboard-title');
-      if (scoreboardTitle) scoreboardTitle.textContent = 'Exam Completed Successfully';
-    });
-
-    socket.on('answer_confirmed', ({ isCorrect, correctAnswer } = {}) => {
-      if (isCorrect === true) {
-        answerStatus.textContent = '✓ Correct Answer';
-        playSoundEffect(correctSfx);
-      } else if (isCorrect === false) {
-        answerStatus.textContent = '✗ Incorrect Answer';
-        playSoundEffect(wrongSfx);
-      }
-      applyAnswerHighlight(isCorrect === true, correctAnswer);
-      revealExplanationBox();
-    });
-
-    socket.on('answer_feedback', ({ correct, correctAnswer, score, earned }) => {
-      if (correct) {
-        answerStatus.textContent = `✓ Correct Answer (+${earned} pts)`;
-        playSoundEffect(correctSfx);
-      } else {
-        answerStatus.textContent = `✗ Incorrect Answer (${earned} pts)`;
-        playSoundEffect(wrongSfx);
-      }
-      applyAnswerHighlight(Boolean(correct), correctAnswer);
-      revealExplanationBox();
-
-      const liveScoreEl = document.getElementById('live-my-score');
-      if (liveScoreEl && score !== undefined) { liveScoreEl.textContent = score; }
-
-      const myScoreEl = document.getElementById('my-score');
-      if (myScoreEl && score !== undefined) { myScoreEl.textContent = score; }
-    });
-
-    socket.on('timer_tick', (timeLeft) => {
-      if (!paperInterval) { timerDisplay.textContent = timeLeft; }
-    });
-
-    socket.on('leaderboard_data', (leaderboard) => {
-      if (paperInterval) clearInterval(paperInterval);
-      if (paperTimerContainer) paperTimerContainer.classList.add('hidden');
-
-      questionBox.classList.add('hidden');
-      waitingBox.classList.add('hidden');
-      scoreboardBox.classList.remove('hidden');
-
-      const manualNotice = document.getElementById('manual-wait-notice');
-      if (manualNotice) {
-        manualNotice.classList.toggle('hidden', roomGameMode !== 'manual');
-      }
-
-      const me = leaderboard.find(p => p.id === socket.id);
-      if (me) {
-        const myScoreEl = document.getElementById('my-score');
-        if (myScoreEl) myScoreEl.textContent = me.score;
-      }
-
-      scoreList.innerHTML = leaderboard.map((p, index) => {
-        const isMe = p.id === socket.id;
-        return `
-          <li style="display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; margin: 4px 0; border-radius: 4px; ${isMe ? 'font-weight: 600; background: #e0f2fe; border: 1px solid #7dd3fc;' : 'background: #f8fafc;'}">
-            <span><strong>#${index + 1}</strong> ${p.name} ${isMe ? '(You)' : ''}</span>
-            <span><strong>${p.score}</strong> pts</span>
-          </li>
-        `;
-      }).join('');
-    });
-
-    socket.on('participant_final_results', (leaderboard) => {
-      isInReadingPhase = false;
-      lastRenderedRapidQuestionKey = '';
-      resetChapterVoiceOverState({ resumeMusic: false });
-      if (paperInterval) clearInterval(paperInterval);
-      if (paperTimerContainer) paperTimerContainer.classList.add('hidden');
-
-      questionBox.classList.add('hidden');
-      waitingBox.classList.add('hidden');
-      scoreboardBox.classList.remove('hidden');
-
-      const manualNotice = document.getElementById('manual-wait-notice');
-      if (manualNotice) manualNotice.classList.add('hidden');
-
-      const myIndex = leaderboard.findIndex(p => p.id === socket.id);
-      const me = leaderboard[myIndex] || { score: 0, totalTime: 0 };
-
-      const myScoreEl = document.getElementById('my-score');
-      if (myScoreEl) myScoreEl.textContent = me.score;
-
-      const myTotalTimeEl = document.getElementById('my-total-time');
-      if (myTotalTimeEl) myTotalTimeEl.textContent = me.totalTime || 0;
-
-      const scoreboardTitle = document.getElementById('scoreboard-title');
-      if (scoreboardTitle) scoreboardTitle.textContent = `🎉 Assessment Finished: Rank #${myIndex + 1} 🎉`;
-
-      scoreList.innerHTML = leaderboard.map((p, index) => {
-        const isMe = p.id === socket.id;
-        let rankBadge = `#${index + 1}`;
-        if (index === 0) rankBadge = '🥇 1st';
-        if (index === 1) rankBadge = '🥈 2nd';
-        if (index === 2) rankBadge = '🥉 3rd';
-
-        return `
-          <li style="display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; margin: 4px 0; border-radius: 4px; ${isMe ? 'font-weight: 700; background: #e0f2fe; border: 1px solid #38bdf8;' : 'background: #f8fafc;'}">
-            <div>
-              <span style="display: inline-block; width: 55px; font-weight: bold; color: ${index < 3 ? '#b45309' : '#334155'};">${rankBadge}</span>
-              <span>${p.name} ${isMe ? '(You)' : ''}</span>
-            </div>
-            <div style="text-align: right;">
-              <strong style="color: #004c8f;">${p.score}</strong> pts
-              <span style="font-size: 11px; color: #64748b; display: block;">(${p.totalTime || 0}s)</span>
-            </div>
-          </li>
-        `;
-      }).join('');
-    });
-
-    socket.on('quiz_ended', () => {
-      isInReadingPhase = false;
-      lastRenderedRapidQuestionKey = '';
-      resetChapterVoiceOverState({ resumeMusic: false });
-      if (paperInterval) clearInterval(paperInterval);
-      if (paperTimerContainer) paperTimerContainer.classList.add('hidden');
-
-      if (bgMusic) {
-        bgMusic.pause();
-        bgMusic.currentTime = 0;
-      }
-    });
-  </script>
+  <script src="/js/participant.js" defer></script>
 </body>
 </html>
+

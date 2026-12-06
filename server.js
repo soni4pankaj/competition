@@ -16,6 +16,7 @@ const session = require('express-session');
 const User = require('./models/User');
 const Question = require('./models/Question');
 const Chapter = require('./models/Chapter');
+const ParticipantProgress = require('./models/ParticipantProgress');
 const adminRoutes = require('./routes/admin');
 const chapterRoutes = require('./routes/chapters');
 
@@ -73,6 +74,58 @@ function getLocalIpAddress() {
   return 'localhost';
 }
 
+function normalizeParticipantName(name) {
+  return String(name || '').trim().replace(/\s+/g, ' ');
+}
+
+// Helper: Persist a participant's completed quiz/chapter attempt in MongoDB
+async function saveParticipantAttempt(room, player) {
+  if (!room || !player || player.attemptSaved) return;
+
+  const cleanName = normalizeParticipantName(player.name);
+  const cleanPin = String(player.pin || '').trim();
+  if (!cleanName || !/^\d{4}$/.test(cleanPin)) return;
+
+  player.attemptSaved = true;
+
+  const totalQuestions = Array.isArray(room.questions) ? room.questions.length : 0;
+  const correctCount = player.correctCount || 0;
+  const wrongCount = player.wrongCount || 0;
+  const unansweredCount = Math.max(0, totalQuestions - (correctCount + wrongCount));
+
+  const attemptDoc = {
+    roomId: room.roomId || '',
+    category: room.category || 'default',
+    chapterId: room.chapterId || '',
+    mode: room.mode || 'rapid',
+    score: player.score || 0,
+    totalQuestions,
+    correctCount,
+    wrongCount,
+    unansweredCount,
+    timeTaken: player.totalTime || 0,
+    completedAt: new Date()
+  };
+
+  try {
+    await ParticipantProgress.findOneAndUpdate(
+      { nameKey: cleanName.toLowerCase(), pin: cleanPin },
+      {
+        $setOnInsert: {
+          name: cleanName,
+          nameKey: cleanName.toLowerCase(),
+          pin: cleanPin
+        },
+        $push: { attempts: attemptDoc }
+      },
+      { upsert: true, new: true }
+    );
+  } catch (err) {
+    player.attemptSaved = false;
+    console.error('Failed to save participant progress:', err);
+  }
+}
+
 // Helper: Active (non-disconnected) players in a room
 function getActivePlayersList(room) {
   if (!room || !room.players) return [];
@@ -117,13 +170,17 @@ function clearRoomDisconnectTimers(room) {
 }
 
 // Helper: Attach or re-attach a socket player cleanly to a room
-function attachPlayerToRoom(socket, roomId, name) {
+function attachPlayerToRoom(socket, roomId, name, pin = '') {
   const room = rooms[roomId];
   if (!room) return null;
 
+  const cleanName = normalizeParticipantName(name);
+  const cleanPin = String(pin || '').trim();
+
   socket.join(roomId);
   socket.data.roomId = roomId;
-  socket.data.playerName = name;
+  socket.data.playerName = cleanName;
+  socket.data.playerPin = cleanPin;
 
   if (!room.players) room.players = {};
   if (!room.disconnectTimers) room.disconnectTimers = {};
@@ -133,9 +190,9 @@ function attachPlayerToRoom(socket, roomId, name) {
     delete room.disconnectTimers[socket.id];
   }
 
-  // Reconnect/rejoin by same player name: preserve score/totalTime and replace stale socket entry
+  // Reconnect/rejoin by same player name: preserve score/totalTime/pin and replace stale socket entry
   const existingByName = Object.values(room.players).find(
-    p => p.id !== socket.id && p.name === name
+    p => p.id !== socket.id && p.name.toLowerCase() === cleanName.toLowerCase()
   );
 
   if (existingByName) {
@@ -145,27 +202,41 @@ function attachPlayerToRoom(socket, roomId, name) {
     }
     const preservedScore = existingByName.score || 0;
     const preservedTime = existingByName.totalTime || 0;
+    const preservedPin = cleanPin || existingByName.pin || '';
+    const preservedCorrect = existingByName.correctCount || 0;
+    const preservedWrong = existingByName.wrongCount || 0;
+    const preservedSaved = Boolean(existingByName.attemptSaved);
+
     delete room.players[existingByName.id];
     if (room.answeredParticipants) {
       room.answeredParticipants.delete(existingByName.id);
     }
     room.players[socket.id] = {
       id: socket.id,
-      name,
+      name: cleanName,
+      pin: preservedPin,
       score: preservedScore,
       totalTime: preservedTime,
+      correctCount: preservedCorrect,
+      wrongCount: preservedWrong,
+      attemptSaved: preservedSaved,
       disconnected: false
     };
   } else if (!room.players[socket.id]) {
     room.players[socket.id] = {
       id: socket.id,
-      name,
+      name: cleanName,
+      pin: cleanPin,
       score: 0,
       totalTime: 0,
+      correctCount: 0,
+      wrongCount: 0,
+      attemptSaved: false,
       disconnected: false
     };
   } else {
-    room.players[socket.id].name = name;
+    room.players[socket.id].name = cleanName;
+    if (cleanPin) room.players[socket.id].pin = cleanPin;
     room.players[socket.id].disconnected = false;
   }
 
@@ -233,6 +304,133 @@ app.get('/participant.html', (req, res) => {
 app.get('/participant', (req, res) => {
   res.sendFile(path.join(__dirname, 'views', 'participant.html'));
 });
+
+// Participant Progress History Lookup by Name + 4-Digit PIN
+app.get('/api/participants/progress', async (req, res) => {
+  try {
+    const cleanName = normalizeParticipantName(req.query.name);
+    const cleanPin = String(req.query.pin || '').trim();
+
+    if (!cleanName || !/^\d{4}$/.test(cleanPin)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Valid participant name and 4-digit PIN are required.'
+      });
+    }
+
+    const record = await ParticipantProgress.findOne({
+      nameKey: cleanName.toLowerCase(),
+      pin: cleanPin
+    });
+
+    if (!record || !Array.isArray(record.attempts) || record.attempts.length === 0) {
+      return res.json({
+        success: true,
+        progress: record ? { name: record.name, pin: record.pin, totalAttempts: 0 } : null,
+        attempts: [],
+        chapterSummary: [],
+        weakChapters: []
+      });
+    }
+
+    const sortedAttempts = [...record.attempts].sort(
+      (a, b) => new Date(b.completedAt) - new Date(a.completedAt)
+    );
+
+    const chapterMap = new Map();
+    for (const att of sortedAttempts) {
+      const chapKey = att.chapterId || 'general';
+      const groupKey = `${att.category || 'default'}::${chapKey}`;
+
+      if (!chapterMap.has(groupKey)) {
+        chapterMap.set(groupKey, {
+          category: att.category || 'default',
+          chapterId: att.chapterId || '',
+          chapterTitle: att.chapterId || 'General Assessment',
+          attemptsCount: 0,
+          totalScore: 0,
+          maxPossibleScore: 0,
+          totalQuestions: 0,
+          correctCount: 0,
+          wrongCount: 0,
+          unansweredCount: 0,
+          latestScore: att.score || 0,
+          latestAttemptAt: att.completedAt
+        });
+      }
+
+      const entry = chapterMap.get(groupKey);
+      const qCount = att.totalQuestions || 0;
+      entry.attemptsCount += 1;
+      entry.totalScore += att.score || 0;
+      entry.maxPossibleScore += qCount * 15;
+      entry.totalQuestions += qCount;
+      entry.correctCount += att.correctCount || 0;
+      entry.wrongCount += att.wrongCount || 0;
+      entry.unansweredCount += att.unansweredCount || 0;
+    }
+
+    const chapterIds = Array.from(
+      new Set(sortedAttempts.map(a => a.chapterId).filter(Boolean))
+    );
+    if (chapterIds.length > 0) {
+      const chapters = await Chapter.find({ chapterId: { $in: chapterIds } });
+      const titleById = new Map(chapters.map(c => [c.chapterId, c.title]));
+      for (const entry of chapterMap.values()) {
+        if (entry.chapterId && titleById.has(entry.chapterId)) {
+          entry.chapterTitle = titleById.get(entry.chapterId);
+        }
+      }
+    }
+
+    const chapterSummary = Array.from(chapterMap.values()).map(entry => {
+      const accuracyPct = entry.totalQuestions > 0
+        ? Math.round((entry.correctCount / entry.totalQuestions) * 100)
+        : 0;
+      const scorePct = entry.maxPossibleScore > 0
+        ? Math.max(0, Math.round((entry.totalScore / entry.maxPossibleScore) * 100))
+        : 0;
+
+      const isWeak = entry.chapterId
+        ? (accuracyPct < 60 || scorePct < 50)
+        : false;
+
+      return {
+        ...entry,
+        accuracyPct,
+        scorePct,
+        isWeak
+      };
+    });
+
+    const weakChapters = chapterSummary
+      .filter(item => item.isWeak)
+      .sort((a, b) => a.accuracyPct - b.accuracyPct || a.scorePct - b.scorePct);
+
+    const overallQuestions = chapterSummary.reduce((sum, c) => sum + c.totalQuestions, 0);
+    const overallCorrect = chapterSummary.reduce((sum, c) => sum + c.correctCount, 0);
+    const overallAccuracyPct = overallQuestions > 0
+      ? Math.round((overallCorrect / overallQuestions) * 100)
+      : 0;
+
+    return res.json({
+      success: true,
+      progress: {
+        name: record.name,
+        pin: record.pin,
+        totalAttempts: sortedAttempts.length,
+        overallAccuracyPct
+      },
+      attempts: sortedAttempts,
+      chapterSummary,
+      weakChapters
+    });
+  } catch (err) {
+    console.error('Error fetching participant progress:', err);
+    return res.status(500).json({ success: false, message: 'Failed to load participant progress.' });
+  }
+});
+
 
 // Protected Teacher Dashboard
 app.get('/teacher-dashboard', requireTeacherAuth, (req, res) => {
@@ -533,7 +731,7 @@ app.post('/api/topics/:topicId/bulk-upload', upload.single('file'), async (req, 
 });
 
 // --- SOCKET.IO REAL-TIME GAME LOGIC ---
-function runRapidFireQuestion(roomId) {
+async function runRapidFireQuestion(roomId) {
   const room = rooms[roomId];
   if (!room || room.status !== 'active') return;
 
@@ -541,11 +739,14 @@ function runRapidFireQuestion(roomId) {
   room.answeredParticipants = new Set();
 
   if (!room.questions || room.currentQuestionIndex >= room.questions.length) {
+    room.status = 'ended';
+    const allPlayers = Object.values(room.players || {});
+    await Promise.all(allPlayers.map(player => saveParticipantAttempt(room, player)));
+
     const finalLeaderboard = getSortedLeaderboard(room);
     io.to(roomId).emit('teacher_leaderboard_update', finalLeaderboard);
     io.to(roomId).emit('participant_final_results', finalLeaderboard);
     io.to(roomId).emit('quiz_ended');
-    room.status = 'ended';
     return;
   }
 
@@ -612,12 +813,12 @@ function beginActualQuiz(roomId) {
 }
 
 io.on('connection', (socket) => {
-  socket.on('join_room', ({ roomId, name }) => {
-    const room = attachPlayerToRoom(socket, roomId, name);
+  socket.on('join_room', ({ roomId, name, pin }) => {
+    const room = attachPlayerToRoom(socket, roomId, name, pin);
     if (!room) return socket.emit('error_msg', 'Room not found! Please wait for host to create room.');
 
     const activePlayers = getActivePlayersList(room);
-    socket.emit('joined_successfully', { roomId, name, mode: room.mode });
+    socket.emit('joined_successfully', { roomId, name: room.players[socket.id].name, mode: room.mode });
     io.to(roomId).emit('player_list_update', activePlayers);
     syncPlayerToCurrentRoomState(socket, room);
   });
@@ -663,6 +864,7 @@ io.on('connection', (socket) => {
     const qrImage = await QRCode.toDataURL(joinUrl);
 
     rooms[roomId] = {
+      roomId,
       category,
       mode,
       chapterId,
@@ -682,12 +884,12 @@ io.on('connection', (socket) => {
     socket.emit('room_ready', { qrCode: qrImage, roomId });
   });
 
-  socket.on('join_teacher_lobby', ({ roomId, name }) => {
-    const room = attachPlayerToRoom(socket, roomId, name);
+  socket.on('join_teacher_lobby', ({ roomId, name, pin }) => {
+    const room = attachPlayerToRoom(socket, roomId, name, pin);
     if (!room) return socket.emit('error_msg', 'Room not found! Please create the room first.');
 
     const activePlayers = getActivePlayersList(room);
-    socket.emit('joined_successfully', { roomId, name, mode: room.mode });
+    socket.emit('joined_successfully', { roomId, name: room.players[socket.id].name, mode: room.mode });
 
     io.to(roomId).emit('lobby_update', {
       players: activePlayers,
@@ -768,14 +970,16 @@ io.on('connection', (socket) => {
       else if (elapsedSeconds <= 15) earnedPoints = 10;
       else earnedPoints = 5;
       room.players[socket.id].score += earnedPoints;
+      room.players[socket.id].correctCount = (room.players[socket.id].correctCount || 0) + 1;
     } else {
       earnedPoints = -5;
       room.players[socket.id].score -= 5;
+      room.players[socket.id].wrongCount = (room.players[socket.id].wrongCount || 0) + 1;
     }
 
     socket.emit('answer_feedback', {
       correct: isCorrect,
-	  correctAnswer,
+      correctAnswer,
       score: room.players[socket.id].score,
       earned: earnedPoints
     });
@@ -791,20 +995,33 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('submit_paper_answers', ({ roomId, answers, timeTaken }) => {
+  socket.on('submit_paper_answers', async ({ roomId, answers, timeTaken }) => {
     const room = rooms[roomId];
     if (!room || !room.players || !room.players[socket.id]) return;
 
     let score = 0;
+    let correctCount = 0;
+    let wrongCount = 0;
+
     (room.questions || []).forEach((q, index) => {
       const correctAnswer = q.answer !== undefined ? q.answer : q.correctAnswer;
-      if (answers && answers[index] === correctAnswer) {
-        score += 15;
+      const selected = answers ? answers[index] : null;
+      if (selected !== null && selected !== undefined) {
+        if (selected === correctAnswer) {
+          score += 15;
+          correctCount++;
+        } else {
+          wrongCount++;
+        }
       }
     });
 
-    room.players[socket.id].score = score;
-    room.players[socket.id].totalTime = timeTaken || 0;
+    const player = room.players[socket.id];
+    player.score = score;
+    player.totalTime = timeTaken || 0;
+    player.correctCount = correctCount;
+    player.wrongCount = wrongCount;
+    await saveParticipantAttempt(room, player);
 
     const activePlayers = getActivePlayersList(room);
     io.to(roomId).emit('lobby_update', { players: activePlayers });
@@ -812,7 +1029,7 @@ io.on('connection', (socket) => {
     socket.emit('paper_submitted_success', {
       score,
       total: (room.questions || []).length,
-      timeTaken: room.players[socket.id].totalTime
+      timeTaken: player.totalTime
     });
   });
 
@@ -889,7 +1106,6 @@ async function seedAdminUser() {
   }
 }
 
-
 // --- INITIALIZE SERVER & DB CONNECTION ONCE ---
 const PORT = process.env.PORT || 4000;
 const HOST = '0.0.0.0';
@@ -908,4 +1124,5 @@ mongoose.connect(process.env.MONGODB_URI)
     });
   })
   .catch((err) => console.error('MongoDB connection error:', err));
+  
   
