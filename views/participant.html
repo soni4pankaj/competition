@@ -52,9 +52,46 @@
           <button type="button" class="pin-key action-key" data-action="back">⌫</button>
         </div>
       </div>
-
+	<!-- Hidden Email Box: Shown only when Name + PIN is not found in DB -->
+      <div id="email-registration-box" class="hidden" style="margin-top: 12px; margin-bottom: 12px;">
+        <label for="email-input" style="display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px;">
+          New Participant — Enter Your Email to Register
+        </label>
+        <input type="email" id="email-input" placeholder="Enter Your Email Address" />
+      </div>
+	  
       <button id="join-btn">Proceed to Session</button>
       <p id="error-msg" class="error-text"></p>
+
+	<!-- Forgot PIN Trigger & Recovery Box -->
+      <div style="margin-top: 10px; text-align: center;">
+        <button
+          type="button"
+          id="toggle-forgot-pin-btn"
+          style="background: transparent; border: none; color: #004c8f; text-decoration: underline; font-size: 13px; font-weight: 600; cursor: pointer; padding: 4px;"
+        >
+          Forgot your 4-digit PIN? Recover via Email
+        </button>
+      </div>
+
+      <div
+        id="forgot-pin-box"
+        class="hidden"
+        style="margin-top: 10px; margin-bottom: 12px; padding: 12px; border-radius: 8px; background: #f8fafc; border: 1px solid #cbd5e1;"
+      >
+        <label for="recover-email-input" style="display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; color: #0f172a;">
+          Enter Your Registered Email Address
+        </label>
+        <input type="email" id="recover-email-input" placeholder="name@example.com" />
+        <button
+          type="button"
+          id="send-pin-btn"
+          style="margin-top: 8px; background-color: #0284c7;"
+        >
+          Send PIN to My Email
+        </button>
+        <p id="recover-pin-msg" style="font-size: 12px; margin-top: 8px; margin-bottom: 0;"></p>
+      </div>
 
       <!-- Quiz Rules Box -->
       <div class="rules-card">

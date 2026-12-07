@@ -16,9 +16,17 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const roomInput = document.getElementById('room-input');
   const nameInput = document.getElementById('name-input');
+  const emailRegistrationBox = document.getElementById('email-registration-box');
+  const emailInput = document.getElementById('email-input');
   const joinBtn = document.getElementById('join-btn');
   const errorMsg = document.getElementById('error-msg');
   const playerDisplayName = document.getElementById('player-display-name');
+
+  const toggleForgotPinBtn = document.getElementById('toggle-forgot-pin-btn');
+  const forgotPinBox = document.getElementById('forgot-pin-box');
+  const recoverEmailInput = document.getElementById('recover-email-input');
+  const sendPinBtn = document.getElementById('send-pin-btn');
+  const recoverPinMsg = document.getElementById('recover-pin-msg');
 
   const voiceoverBar = document.getElementById('voiceover-bar');
   const voiceoverStatus = document.getElementById('voiceover-status');
@@ -214,6 +222,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let currentPlayerName = '';
   let currentPlayerPin = '';
   let hasJoinedOnce = false;
+  let awaitingNewEmailRegistration = false;
   let selectedBtnRef = null;
   let currentQuestionExplanation = '';
   let lastRenderedRapidQuestionKey = '';
@@ -603,32 +612,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  socket.on('connect', () => {
-    if (hasJoinedOnce && currentRoomId && currentPlayerName && currentPlayerPin.length === 4) {
-      socket.emit('join_room', { roomId: currentRoomId, name: currentPlayerName, pin: currentPlayerPin });
-      socket.emit('join_teacher_lobby', { roomId: currentRoomId, name: currentPlayerName, pin: currentPlayerPin });
-    }
-  });
-
-  joinBtn.addEventListener('click', () => {
-    const roomId = roomInput.value.trim();
-    const name = nameInput.value.trim();
-
-    if (!roomId) {
-      errorMsg.textContent = 'Invalid session link. Please re-scan the QR code.';
-      return;
-    }
-    if (!name) {
-      errorMsg.textContent = 'Please enter your full name.';
-      return;
-    }
-    if (!/^\d{4}$/.test(currentPlayerPin)) {
-      errorMsg.textContent = 'Please pick a 4-digit PIN using the keypad.';
-      return;
-    }
-
-    errorMsg.textContent = '';
-
+  function enterSessionLobby(roomId, name, pin) {
     if (bgMusic) {
       bgMusic.load();
     }
@@ -649,13 +633,155 @@ document.addEventListener('DOMContentLoaded', () => {
       bgMusic.play().catch(err => console.log('Autoplay prevented:', err));
     }
 
-    socket.emit('join_room', { roomId, name, pin: currentPlayerPin });
-    socket.emit('join_teacher_lobby', { roomId, name, pin: currentPlayerPin });
+    socket.emit('join_room', { roomId, name, pin });
+    socket.emit('join_teacher_lobby', { roomId, name, pin });
 
-    playerDisplayName.textContent = `${name} (#${currentPlayerPin})`;
+    playerDisplayName.textContent = `${name} (#${pin})`;
     joinBox.classList.add('hidden');
     waitingBox.classList.remove('hidden');
+  }
+
+  socket.on('connect', () => {
+    if (hasJoinedOnce && currentRoomId && currentPlayerName && currentPlayerPin.length === 4) {
+      socket.emit('join_room', { roomId: currentRoomId, name: currentPlayerName, pin: currentPlayerPin });
+      socket.emit('join_teacher_lobby', { roomId: currentRoomId, name: currentPlayerName, pin: currentPlayerPin });
+    }
   });
+
+  joinBtn.addEventListener('click', async () => {
+    const roomId = roomInput.value.trim();
+    const name = nameInput.value.trim();
+    const email = emailInput ? emailInput.value.trim() : '';
+
+    if (!roomId) {
+      errorMsg.textContent = 'Invalid session link. Please re-scan the QR code.';
+      return;
+    }
+    if (!name) {
+      errorMsg.textContent = 'Please enter your full name.';
+      return;
+    }
+    if (!/^\d{4}$/.test(currentPlayerPin)) {
+      errorMsg.textContent = 'Please pick a 4-digit PIN using the keypad.';
+      return;
+    }
+    if (awaitingNewEmailRegistration && !email) {
+      errorMsg.textContent = 'Please enter your email address to complete registration.';
+      return;
+    }
+
+    errorMsg.textContent = '';
+    joinBtn.disabled = true;
+
+    try {
+      const payload = { name, pin: currentPlayerPin };
+      if (awaitingNewEmailRegistration || email) {
+        payload.email = email;
+      }
+
+      const res = await fetch('/api/participants/check-or-register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+
+      if (!res.ok || !data.success) {
+        if (data.requiresEmail && emailRegistrationBox) {
+          awaitingNewEmailRegistration = true;
+          emailRegistrationBox.classList.remove('hidden');
+        }
+        errorMsg.textContent = data.message || 'Unable to verify or register participant.';
+        return;
+      }
+
+      if (!data.exists && data.requiresEmail) {
+        awaitingNewEmailRegistration = true;
+        if (emailRegistrationBox) {
+          emailRegistrationBox.classList.remove('hidden');
+        }
+        if (emailInput) {
+          emailInput.focus();
+        }
+        errorMsg.textContent = data.message || 'Please enter your email to register.';
+        return;
+      }
+
+      if (data.isNewParticipant) {
+        alert('Registration successful! Please remember the PIN for next time login, Click ok the proceed to the chapter study!');
+      }
+
+      awaitingNewEmailRegistration = false;
+      if (emailRegistrationBox) {
+        emailRegistrationBox.classList.add('hidden');
+      }
+      if (emailInput) {
+        emailInput.value = '';
+      }
+
+      const verifiedName = data.participant?.name || name;
+      enterSessionLobby(roomId, verifiedName, currentPlayerPin);
+    } catch (err) {
+      console.error('Participant check/register error:', err);
+      errorMsg.textContent = 'Server connection error. Please try again.';
+    } finally {
+      joinBtn.disabled = false;
+    }
+  });
+
+  // --- Forgot PIN Recovery Handler ---
+  if (toggleForgotPinBtn && forgotPinBox) {
+    toggleForgotPinBtn.addEventListener('click', () => {
+      forgotPinBox.classList.toggle('hidden');
+      if (!forgotPinBox.classList.contains('hidden') && recoverEmailInput) {
+        recoverEmailInput.focus();
+      }
+    });
+  }
+
+  if (sendPinBtn) {
+    sendPinBtn.addEventListener('click', async () => {
+      const email = recoverEmailInput ? recoverEmailInput.value.trim() : '';
+      if (!email) {
+        if (recoverPinMsg) {
+          recoverPinMsg.style.color = '#dc2626';
+          recoverPinMsg.textContent = 'Please enter your registered email address.';
+        }
+        return;
+      }
+
+      sendPinBtn.disabled = true;
+      if (recoverPinMsg) {
+        recoverPinMsg.style.color = '#334155';
+        recoverPinMsg.textContent = 'Sending PIN to your email...';
+      }
+
+      try {
+        const res = await fetch('/api/participants/recover-pin', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email })
+        });
+        const data = await res.json();
+
+        if (recoverPinMsg) {
+          recoverPinMsg.style.color = res.ok && data.success ? '#15803d' : '#dc2626';
+          recoverPinMsg.textContent = data.message || 'Unable to process request.';
+        }
+        if (res.ok && data.success && recoverEmailInput) {
+          recoverEmailInput.value = '';
+        }
+      } catch (err) {
+        console.error('Recover PIN error:', err);
+        if (recoverPinMsg) {
+          recoverPinMsg.style.color = '#dc2626';
+          recoverPinMsg.textContent = 'Server error while sending email. Please try again.';
+        }
+      } finally {
+        sendPinBtn.disabled = false;
+      }
+    });
+  }
 
   socket.on('lobby_update', (data) => {
     if (!hasJoinedOnce) return;

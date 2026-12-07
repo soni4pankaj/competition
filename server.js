@@ -11,11 +11,13 @@ const mongoose = require('mongoose');
 const multer = require('multer');
 const XLSX = require('xlsx');
 const session = require('express-session');
+const nodemailer = require('nodemailer');
 
 // Import Mongoose Models & Routes
 const User = require('./models/User');
 const Question = require('./models/Question');
 const Chapter = require('./models/Chapter');
+const Participant = require('./models/Participant');
 const ParticipantProgress = require('./models/ParticipantProgress');
 const adminRoutes = require('./routes/admin');
 const chapterRoutes = require('./routes/chapters');
@@ -25,6 +27,18 @@ const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: '*' } });
 
 const upload = multer({ storage: multer.memoryStorage() });
+
+const mailTransporter = (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS)
+  ? nodemailer.createTransport({
+      host: process.env.SMTP_HOST,
+      port: Number(process.env.SMTP_PORT || 587),
+      secure: Number(process.env.SMTP_PORT) === 465,
+      auth: {
+        user: process.env.SMTP_USER,
+        pass: process.env.SMTP_PASS
+      }
+    })
+  : null;
 
 // Middleware & Sessions
 if (!process.env.SESSION_SECRET) {
@@ -76,6 +90,10 @@ function getLocalIpAddress() {
 
 function normalizeParticipantName(name) {
   return String(name || '').trim().replace(/\s+/g, ' ');
+}
+
+function escapeRegex(str) {
+  return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 // Helper: Persist a participant's completed quiz/chapter attempt in MongoDB
@@ -305,6 +323,176 @@ app.get('/participant', (req, res) => {
   res.sendFile(path.join(__dirname, 'views', 'participant.html'));
 });
 
+// Participant Login Check or First-Time Registration (name, pin, email)
+app.post('/api/participants/check-or-register', async (req, res) => {
+  try {
+    const cleanName = normalizeParticipantName(req.body.name);
+    const cleanPin = String(req.body.pin || '').trim();
+    const cleanEmail = String(req.body.email || '').trim().toLowerCase();
+
+    if (!cleanName) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please enter your full name.'
+      });
+    }
+
+    if (!/^\d{4}$/.test(cleanPin)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please enter a valid 4-digit PIN.'
+      });
+    }
+
+    const nameRegex = new RegExp(`^${escapeRegex(cleanName)}$`, 'i');
+
+    // 1. Check if Name + PIN already exists in Participant collection
+    const existingParticipant = await Participant.findOne({
+      name: nameRegex,
+      pin: cleanPin
+    });
+
+    if (existingParticipant) {
+      return res.json({
+        success: true,
+        exists: true,
+        isNewParticipant: false,
+        participant: {
+          id: existingParticipant._id,
+          name: existingParticipant.name,
+          pin: existingParticipant.pin,
+          email: existingParticipant.email
+        }
+      });
+    }
+
+    // 2. Not found -> ask client to display Email input box
+    if (!cleanEmail) {
+      return res.json({
+        success: true,
+        exists: false,
+        requiresEmail: true,
+        message: 'New participant detected. Please enter your email address to complete registration.'
+      });
+    }
+
+    // 3. Validate email format
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(cleanEmail)) {
+      return res.status(400).json({
+        success: false,
+        requiresEmail: true,
+        message: 'Please enter a valid email address.'
+      });
+    }
+
+    // 4. Prevent duplicate email registration
+    const emailExists = await Participant.findOne({ email: cleanEmail });
+    if (emailExists) {
+      return res.status(409).json({
+        success: false,
+        requiresEmail: true,
+        message: 'This email is already registered. Please log in with your registered name and PIN instead.'
+      });
+    }
+
+    // 5. Save new Participant record with name, pin, and unique email
+    const createdParticipant = await Participant.create({
+      name: cleanName,
+      pin: cleanPin,
+      email: cleanEmail
+    });
+
+    return res.status(201).json({
+      success: true,
+      exists: false,
+      isNewParticipant: true,
+      participant: {
+        id: createdParticipant._id,
+        name: createdParticipant.name,
+        pin: createdParticipant.pin,
+        email: createdParticipant.email
+      }
+    });
+  } catch (err) {
+    if (err && err.code === 11000) {
+      const dupField = err.keyPattern && err.keyPattern.email ? 'email' : 'name and PIN';
+      return res.status(409).json({
+        success: false,
+        requiresEmail: dupField === 'email',
+        message: dupField === 'email'
+          ? 'This email is already registered. Please log in with your registered name and PIN instead.'
+          : 'This name and PIN combination is already registered.'
+      });
+    }
+    console.error('Error in check-or-register:', err);
+    return res.status(500).json({
+      success: false,
+      message: 'Server error while checking or registering participant.'
+    });
+  }
+});
+
+// Recover Forgotten 4-Digit PIN via Registered Email
+app.post('/api/participants/recover-pin', async (req, res) => {
+  try {
+    const cleanEmail = String(req.body.email || '').trim().toLowerCase();
+
+    if (!cleanEmail) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please enter your registered email address.'
+      });
+    }
+
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(cleanEmail)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please enter a valid email address.'
+      });
+    }
+
+    if (!mailTransporter) {
+      return res.status(503).json({
+        success: false,
+        message: 'Email recovery service is not configured on the server.'
+      });
+    }
+
+    const participant = await Participant.findOne({ email: cleanEmail });
+
+    if (participant && participant.pin) {
+      await mailTransporter.sendMail({
+        from: process.env.SMTP_FROM || process.env.SMTP_USER,
+        to: participant.email,
+        subject: 'Your Competition Quiz 4-Digit PIN',
+        text: [
+          `Hello ${participant.name},`,
+          '',
+          `Your registered 4-digit PIN for the Competition Quiz portal is: ${participant.pin}`,
+          '',
+          `Registered Name: ${participant.name}`,
+          `4-Digit PIN: ${participant.pin}`,
+          '',
+          'Enter your registered name and this 4-digit PIN on the participant screen to continue.'
+        ].join('\n')
+      });
+    }
+
+    return res.json({
+      success: true,
+      message: 'If this email is registered, your 4-digit PIN has been sent to your inbox.'
+    });
+  } catch (err) {
+    console.error('PIN recovery email error:', err);
+    return res.status(500).json({
+      success: false,
+      message: 'Unable to send recovery email right now. Please try again shortly.'
+    });
+  }
+});
+
 // Participant Progress History Lookup by Name + 4-Digit PIN
 app.get('/api/participants/progress', async (req, res) => {
   try {
@@ -430,7 +618,6 @@ app.get('/api/participants/progress', async (req, res) => {
     return res.status(500).json({ success: false, message: 'Failed to load participant progress.' });
   }
 });
-
 
 // Protected Teacher Dashboard
 app.get('/teacher-dashboard', requireTeacherAuth, (req, res) => {
@@ -1095,7 +1282,7 @@ async function seedAdminUser() {
     if (!adminExists) {
       await User.create({
         username: adminUsername,
-        password: adminPassword, // new is C0mp@2026
+        password: adminPassword,
         role: 'admin',
         assignedTopics: ['default', 'banking', 'finance']
       });
