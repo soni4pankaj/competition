@@ -27,6 +27,11 @@ const io = new Server(server, { cors: { origin: '*' } });
 
 const upload = multer({ storage: multer.memoryStorage() });
 
+// Official NEET Marking Scheme Constants
+const NEET_MARKS_CORRECT = 4;
+const NEET_MARKS_WRONG = -1;
+const NEET_MARKS_UNANSWERED = 0;
+
 // Middleware & Sessions
 if (!process.env.SESSION_SECRET) {
   console.error('❌ Missing SESSION_SECRET in environment configuration.');
@@ -137,7 +142,7 @@ function getActivePlayersList(room) {
   return Object.values(room.players).filter(p => !p.disconnected);
 }
 
-// Helper: Leaderboard sorting
+// Helper: Leaderboard sorting (Highest NEET score first; faster time breaks ties)
 function getSortedLeaderboard(room, { activeOnly = false } = {}) {
   if (!room || !room.players) return [];
   const list = activeOnly ? getActivePlayersList(room) : Object.values(room.players);
@@ -484,7 +489,7 @@ app.get('/api/participants/progress', async (req, res) => {
       const qCount = att.totalQuestions || 0;
       entry.attemptsCount += 1;
       entry.totalScore += att.score || 0;
-      entry.maxPossibleScore += qCount * 15;
+      entry.maxPossibleScore += qCount * NEET_MARKS_CORRECT;
       entry.totalQuestions += qCount;
       entry.correctCount += att.correctCount || 0;
       entry.wrongCount += att.wrongCount || 0;
@@ -1064,6 +1069,7 @@ io.on('connection', (socket) => {
     beginActualQuiz(roomId);
   });
 
+  // NEET-Style Scoring (+4 Correct, -1 Incorrect) for Rapid-Fire Mode
   socket.on('submit_rapid_answer', ({ roomId, optionIndex }) => {
     const room = rooms[roomId];
     if (!room || room.status !== 'active' || !room.players || !room.players[socket.id]) return;
@@ -1084,16 +1090,14 @@ io.on('connection', (socket) => {
     );
     room.players[socket.id].totalTime = (room.players[socket.id].totalTime || 0) + elapsedSeconds;
 
-    let earnedPoints = 0;
+    let earnedPoints = NEET_MARKS_UNANSWERED;
     if (isCorrect) {
-      if (elapsedSeconds <= 10) earnedPoints = 15;
-      else if (elapsedSeconds <= 15) earnedPoints = 10;
-      else earnedPoints = 5;
-      room.players[socket.id].score += earnedPoints;
+      earnedPoints = NEET_MARKS_CORRECT; // +4
+      room.players[socket.id].score += NEET_MARKS_CORRECT;
       room.players[socket.id].correctCount = (room.players[socket.id].correctCount || 0) + 1;
     } else {
-      earnedPoints = -5;
-      room.players[socket.id].score -= 5;
+      earnedPoints = NEET_MARKS_WRONG; // -1
+      room.players[socket.id].score += NEET_MARKS_WRONG;
       room.players[socket.id].wrongCount = (room.players[socket.id].wrongCount || 0) + 1;
     }
 
@@ -1115,6 +1119,7 @@ io.on('connection', (socket) => {
     }
   });
 
+  // NEET-Style Scoring (+4 Correct, -1 Incorrect, 0 Unanswered) for Paper Mode
   socket.on('submit_paper_answers', async ({ roomId, answers, timeTaken }) => {
     const room = rooms[roomId];
     if (!room || !room.players || !room.players[socket.id]) return;
@@ -1128,9 +1133,10 @@ io.on('connection', (socket) => {
       const selected = answers ? answers[index] : null;
       if (selected !== null && selected !== undefined) {
         if (selected === correctAnswer) {
-          score += 15;
+          score += NEET_MARKS_CORRECT; // +4
           correctCount++;
         } else {
+          score += NEET_MARKS_WRONG; // -1
           wrongCount++;
         }
       }
@@ -1149,6 +1155,8 @@ io.on('connection', (socket) => {
     socket.emit('paper_submitted_success', {
       score,
       total: (room.questions || []).length,
+      correctCount,
+      wrongCount,
       timeTaken: player.totalTime
     });
   });

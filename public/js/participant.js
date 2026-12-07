@@ -3,6 +3,10 @@
 document.addEventListener('DOMContentLoaded', () => {
   const socket = typeof window.io === 'function' ? window.io() : io();
 
+  // Official NEET Marking Scheme Constants
+  const NEET_MARKS_CORRECT = 4;
+  const NEET_MARKS_WRONG = -1;
+
   // Audio Elements
   const bgMusic = document.getElementById('bg-music');
   const correctSfx = document.getElementById('correct-sfx');
@@ -179,16 +183,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
       let cardClass = 'summary-card is-unanswered';
       let badgeClass = 'summary-badge badge-unanswered';
-      let badgeLabel = 'Unanswered';
+      let badgeLabel = 'Unanswered (0)';
 
       if (item.isCorrect === true) {
         cardClass = 'summary-card is-correct';
         badgeClass = 'summary-badge badge-correct';
-        badgeLabel = '✓ Correct';
+        badgeLabel = `✓ Correct (+${NEET_MARKS_CORRECT})`;
       } else if (hasSelection || item.isCorrect === false) {
         cardClass = 'summary-card is-wrong';
         badgeClass = 'summary-badge badge-wrong';
-        badgeLabel = '✗ Incorrect';
+        badgeLabel = `✗ Incorrect (${NEET_MARKS_WRONG})`;
       }
 
       const showCorrectRow = item.isCorrect !== true && correctText;
@@ -1008,7 +1012,7 @@ document.addEventListener('DOMContentLoaded', () => {
           attemptRecords[qIndex].selectedIndex = parsedVal;
           const correctIdx = attemptRecords[qIndex].correctIndex;
           if (typeof correctIdx === 'number') {
-            attemptRecords[qIndex].isCorrect = parsedVal === correctIdx;
+            attemptRecords[qIndex].isCorrect = parsedVal === null ? null : parsedVal === correctIdx;
           }
         }
       });
@@ -1042,7 +1046,10 @@ document.addEventListener('DOMContentLoaded', () => {
     }, 1000);
 
     if (questionText) {
-      questionText.innerHTML = `<h3 style="color: #004c8f; text-align: center; margin-bottom: 5px;">📝 Chapter Paper Exam</h3>`;
+      questionText.innerHTML = `
+        <h3 style="color: #004c8f; text-align: center; margin-bottom: 4px;">📝 NEET Chapter Paper Exam</h3>
+        <p style="text-align: center; font-size: 12px; color: #475569; margin: 0;">Marking Scheme: +4 Correct | -1 Incorrect | 0 Unanswered</p>
+      `;
     }
 
     let htmlContent = '';
@@ -1073,7 +1080,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  socket.on('paper_submitted_success', ({ score, total, timeTaken }) => {
+  socket.on('paper_submitted_success', ({ score, total, correctCount, wrongCount, timeTaken }) => {
     if (paperInterval) clearInterval(paperInterval);
     if (paperTimerContainer) paperTimerContainer.classList.add('hidden');
 
@@ -1089,9 +1096,16 @@ document.addEventListener('DOMContentLoaded', () => {
     const myTotalTimeEl = document.getElementById('my-total-time');
     if (myTotalTimeEl) myTotalTimeEl.textContent = timeTaken || 0;
 
-    if (answerStatus) answerStatus.textContent = `Quiz Completed! You scored ${score} out of ${total * 15} points.`;
+    const maxScore = total * NEET_MARKS_CORRECT;
+    const breakdown = (typeof correctCount === 'number' && typeof wrongCount === 'number')
+      ? ` (${correctCount} Correct, ${wrongCount} Wrong)`
+      : '';
+
+    if (answerStatus) {
+      answerStatus.textContent = `NEET Exam Completed! Score: ${score} / ${maxScore}${breakdown}.`;
+    }
     const scoreboardTitle = document.getElementById('scoreboard-title');
-    if (scoreboardTitle) scoreboardTitle.textContent = 'Exam Completed Successfully';
+    if (scoreboardTitle) scoreboardTitle.textContent = 'NEET Exam Completed Successfully';
 
     renderQuizSummary();
     loadAndRenderParticipantProgress();
@@ -1099,10 +1113,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
   socket.on('answer_confirmed', ({ isCorrect, correctAnswer } = {}) => {
     if (isCorrect === true) {
-      if (answerStatus) answerStatus.textContent = '✓ Correct Answer';
+      if (answerStatus) answerStatus.textContent = `✓ Correct Answer (+${NEET_MARKS_CORRECT} pts)`;
       playSoundEffect(correctSfx);
     } else if (isCorrect === false) {
-      if (answerStatus) answerStatus.textContent = '✗ Incorrect Answer';
+      if (answerStatus) answerStatus.textContent = `✗ Incorrect Answer (${NEET_MARKS_WRONG} pt)`;
       playSoundEffect(wrongSfx);
     }
     recordAnswerOutcome(isCorrect === true, correctAnswer);
@@ -1115,7 +1129,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (answerStatus) answerStatus.textContent = `✓ Correct Answer (+${earned} pts)`;
       playSoundEffect(correctSfx);
     } else {
-      if (answerStatus) answerStatus.textContent = `✗ Incorrect Answer (${earned} pts)`;
+      if (answerStatus) answerStatus.textContent = `✗ Incorrect Answer (${earned} pt)`;
       playSoundEffect(wrongSfx);
     }
     recordAnswerOutcome(Boolean(correct), correctAnswer);
@@ -1189,7 +1203,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (myTotalTimeEl) myTotalTimeEl.textContent = me.totalTime || 0;
 
     const scoreboardTitle = document.getElementById('scoreboard-title');
-    if (scoreboardTitle) scoreboardTitle.textContent = `🎉 Assessment Finished: Rank #${myIndex + 1} 🎉`;
+    if (scoreboardTitle) scoreboardTitle.textContent = `🎉 NEET Assessment Finished: Rank #${myIndex + 1} 🎉`;
 
     if (scoreList) {
       scoreList.innerHTML = leaderboard.map((p, index) => {
