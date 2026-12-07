@@ -11,7 +11,6 @@ const mongoose = require('mongoose');
 const multer = require('multer');
 const XLSX = require('xlsx');
 const session = require('express-session');
-const nodemailer = require('nodemailer');
 
 // Import Mongoose Models & Routes
 const User = require('./models/User');
@@ -27,18 +26,6 @@ const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: '*' } });
 
 const upload = multer({ storage: multer.memoryStorage() });
-
-const mailTransporter = (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS)
-  ? nodemailer.createTransport({
-      host: process.env.SMTP_HOST,
-      port: Number(process.env.SMTP_PORT || 587),
-      secure: Number(process.env.SMTP_PORT) === 465,
-      auth: {
-        user: process.env.SMTP_USER,
-        pass: process.env.SMTP_PASS
-      }
-    })
-  : null;
 
 // Middleware & Sessions
 if (!process.env.SESSION_SECRET) {
@@ -346,13 +333,19 @@ app.post('/api/participants/check-or-register', async (req, res) => {
 
     const nameRegex = new RegExp(`^${escapeRegex(cleanName)}$`, 'i');
 
-    // 1. Check if Name + PIN already exists in Participant collection
-    const existingParticipant = await Participant.findOne({
-      name: nameRegex,
-      pin: cleanPin
-    });
+    // 1. Check if the username exists in Participant collection first
+    const existingParticipant = await Participant.findOne({ name: nameRegex });
 
     if (existingParticipant) {
+      if (existingParticipant.pin !== cleanPin) {
+        return res.status(401).json({
+          success: false,
+          wrongPin: true,
+          requiresEmail: false,
+          message: 'Wrong pin entered. If you forgot the pin, use link below to get your pin via email.'
+        });
+      }
+
       return res.json({
         success: true,
         exists: true,
@@ -366,13 +359,13 @@ app.post('/api/participants/check-or-register', async (req, res) => {
       });
     }
 
-    // 2. Not found -> ask client to display Email input box
+    // 2. Username not found in database -> New user flow
     if (!cleanEmail) {
       return res.json({
         success: true,
         exists: false,
         requiresEmail: true,
-        message: 'New participant detected. Please enter your email address to complete registration.'
+        message: 'New user found. Please enter your email address to complete registration.'
       });
     }
 
@@ -429,66 +422,6 @@ app.post('/api/participants/check-or-register', async (req, res) => {
     return res.status(500).json({
       success: false,
       message: 'Server error while checking or registering participant.'
-    });
-  }
-});
-
-// Recover Forgotten 4-Digit PIN via Registered Email
-app.post('/api/participants/recover-pin', async (req, res) => {
-  try {
-    const cleanEmail = String(req.body.email || '').trim().toLowerCase();
-
-    if (!cleanEmail) {
-      return res.status(400).json({
-        success: false,
-        message: 'Please enter your registered email address.'
-      });
-    }
-
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(cleanEmail)) {
-      return res.status(400).json({
-        success: false,
-        message: 'Please enter a valid email address.'
-      });
-    }
-
-    if (!mailTransporter) {
-      return res.status(503).json({
-        success: false,
-        message: 'Email recovery service is not configured on the server.'
-      });
-    }
-
-    const participant = await Participant.findOne({ email: cleanEmail });
-
-    if (participant && participant.pin) {
-      await mailTransporter.sendMail({
-        from: process.env.SMTP_FROM || process.env.SMTP_USER,
-        to: participant.email,
-        subject: 'Your Competition Quiz 4-Digit PIN',
-        text: [
-          `Hello ${participant.name},`,
-          '',
-          `Your registered 4-digit PIN for the Competition Quiz portal is: ${participant.pin}`,
-          '',
-          `Registered Name: ${participant.name}`,
-          `4-Digit PIN: ${participant.pin}`,
-          '',
-          'Enter your registered name and this 4-digit PIN on the participant screen to continue.'
-        ].join('\n')
-      });
-    }
-
-    return res.json({
-      success: true,
-      message: 'If this email is registered, your 4-digit PIN has been sent to your inbox.'
-    });
-  } catch (err) {
-    console.error('PIN recovery email error:', err);
-    return res.status(500).json({
-      success: false,
-      message: 'Unable to send recovery email right now. Please try again shortly.'
     });
   }
 });
@@ -1311,5 +1244,4 @@ mongoose.connect(process.env.MONGODB_URI)
     });
   })
   .catch((err) => console.error('MongoDB connection error:', err));
-  
   

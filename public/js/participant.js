@@ -1,7 +1,7 @@
 // --- Participant Quiz, PIN Keypad, Voiceover & Summary Script ---
 
 document.addEventListener('DOMContentLoaded', () => {
-  const socket = io();
+  const socket = typeof window.io === 'function' ? window.io() : io();
 
   // Audio Elements
   const bgMusic = document.getElementById('bg-music');
@@ -21,12 +21,6 @@ document.addEventListener('DOMContentLoaded', () => {
   const joinBtn = document.getElementById('join-btn');
   const errorMsg = document.getElementById('error-msg');
   const playerDisplayName = document.getElementById('player-display-name');
-
-  const toggleForgotPinBtn = document.getElementById('toggle-forgot-pin-btn');
-  const forgotPinBox = document.getElementById('forgot-pin-box');
-  const recoverEmailInput = document.getElementById('recover-email-input');
-  const sendPinBtn = document.getElementById('send-pin-btn');
-  const recoverPinMsg = document.getElementById('recover-pin-msg');
 
   const voiceoverBar = document.getElementById('voiceover-bar');
   const voiceoverStatus = document.getElementById('voiceover-status');
@@ -278,7 +272,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let hasSpokenChapterOnReadingStart = false;
   let resumeSpeakTimeout = null;
 
-  if (roomParam) { roomInput.value = roomParam; }
+  if (roomParam && roomInput) { roomInput.value = roomParam; }
   if (totalParam) {
     const totalCountEl = document.getElementById('total-questions-count');
     if (totalCountEl) { totalCountEl.textContent = totalParam; }
@@ -636,9 +630,11 @@ document.addEventListener('DOMContentLoaded', () => {
     socket.emit('join_room', { roomId, name, pin });
     socket.emit('join_teacher_lobby', { roomId, name, pin });
 
-    playerDisplayName.textContent = `${name} (#${pin})`;
-    joinBox.classList.add('hidden');
-    waitingBox.classList.remove('hidden');
+    if (playerDisplayName) {
+      playerDisplayName.textContent = `${name} (#${pin})`;
+    }
+    if (joinBox) joinBox.classList.add('hidden');
+    if (waitingBox) waitingBox.classList.remove('hidden');
   }
 
   socket.on('connect', () => {
@@ -648,137 +644,96 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  joinBtn.addEventListener('click', async () => {
-    const roomId = roomInput.value.trim();
-    const name = nameInput.value.trim();
-    const email = emailInput ? emailInput.value.trim() : '';
+  if (joinBtn) {
+    joinBtn.addEventListener('click', async () => {
+      const roomId = roomInput ? roomInput.value.trim() : '';
+      const name = nameInput ? nameInput.value.trim() : '';
+      const email = emailInput ? emailInput.value.trim() : '';
 
-    if (!roomId) {
-      errorMsg.textContent = 'Invalid session link. Please re-scan the QR code.';
-      return;
-    }
-    if (!name) {
-      errorMsg.textContent = 'Please enter your full name.';
-      return;
-    }
-    if (!/^\d{4}$/.test(currentPlayerPin)) {
-      errorMsg.textContent = 'Please pick a 4-digit PIN using the keypad.';
-      return;
-    }
-    if (awaitingNewEmailRegistration && !email) {
-      errorMsg.textContent = 'Please enter your email address to complete registration.';
-      return;
-    }
-
-    errorMsg.textContent = '';
-    joinBtn.disabled = true;
-
-    try {
-      const payload = { name, pin: currentPlayerPin };
-      if (awaitingNewEmailRegistration || email) {
-        payload.email = email;
+      if (!roomId) {
+        if (errorMsg) errorMsg.textContent = 'Invalid session link. Please re-scan the QR code.';
+        return;
       }
-
-      const res = await fetch('/api/participants/check-or-register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-      const data = await res.json();
-
-      if (!res.ok || !data.success) {
-        if (data.requiresEmail && emailRegistrationBox) {
-          awaitingNewEmailRegistration = true;
-          emailRegistrationBox.classList.remove('hidden');
-        }
-        errorMsg.textContent = data.message || 'Unable to verify or register participant.';
+      if (!name) {
+        if (errorMsg) errorMsg.textContent = 'Please enter your full name.';
+        return;
+      }
+      if (!/^\d{4}$/.test(currentPlayerPin)) {
+        if (errorMsg) errorMsg.textContent = 'Please pick a 4-digit PIN using the keypad.';
+        return;
+      }
+      if (awaitingNewEmailRegistration && !email) {
+        if (errorMsg) errorMsg.textContent = 'New user found. Please enter your email address to complete registration.';
         return;
       }
 
-      if (!data.exists && data.requiresEmail) {
-        awaitingNewEmailRegistration = true;
-        if (emailRegistrationBox) {
-          emailRegistrationBox.classList.remove('hidden');
-        }
-        if (emailInput) {
-          emailInput.focus();
-        }
-        errorMsg.textContent = data.message || 'Please enter your email to register.';
-        return;
-      }
-
-      if (data.isNewParticipant) {
-        alert('Registration successful! Please remember the PIN for next time login, Click ok the proceed to the chapter study!');
-      }
-
-      awaitingNewEmailRegistration = false;
-      if (emailRegistrationBox) {
-        emailRegistrationBox.classList.add('hidden');
-      }
-      if (emailInput) {
-        emailInput.value = '';
-      }
-
-      const verifiedName = data.participant?.name || name;
-      enterSessionLobby(roomId, verifiedName, currentPlayerPin);
-    } catch (err) {
-      console.error('Participant check/register error:', err);
-      errorMsg.textContent = 'Server connection error. Please try again.';
-    } finally {
-      joinBtn.disabled = false;
-    }
-  });
-
-  // --- Forgot PIN Recovery Handler ---
-  if (toggleForgotPinBtn && forgotPinBox) {
-    toggleForgotPinBtn.addEventListener('click', () => {
-      forgotPinBox.classList.toggle('hidden');
-      if (!forgotPinBox.classList.contains('hidden') && recoverEmailInput) {
-        recoverEmailInput.focus();
-      }
-    });
-  }
-
-  if (sendPinBtn) {
-    sendPinBtn.addEventListener('click', async () => {
-      const email = recoverEmailInput ? recoverEmailInput.value.trim() : '';
-      if (!email) {
-        if (recoverPinMsg) {
-          recoverPinMsg.style.color = '#dc2626';
-          recoverPinMsg.textContent = 'Please enter your registered email address.';
-        }
-        return;
-      }
-
-      sendPinBtn.disabled = true;
-      if (recoverPinMsg) {
-        recoverPinMsg.style.color = '#334155';
-        recoverPinMsg.textContent = 'Sending PIN to your email...';
-      }
+      if (errorMsg) errorMsg.textContent = '';
+      joinBtn.disabled = true;
 
       try {
-        const res = await fetch('/api/participants/recover-pin', {
+        const payload = { name, pin: currentPlayerPin };
+        if (awaitingNewEmailRegistration || email) {
+          payload.email = email;
+        }
+
+        const res = await fetch('/api/participants/check-or-register', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email })
+          body: JSON.stringify(payload)
         });
         const data = await res.json();
 
-        if (recoverPinMsg) {
-          recoverPinMsg.style.color = res.ok && data.success ? '#15803d' : '#dc2626';
-          recoverPinMsg.textContent = data.message || 'Unable to process request.';
+        if (!res.ok || !data.success) {
+          if (data.requiresEmail && emailRegistrationBox) {
+            awaitingNewEmailRegistration = true;
+            emailRegistrationBox.classList.remove('hidden');
+          } else {
+            awaitingNewEmailRegistration = false;
+            if (emailRegistrationBox) {
+              emailRegistrationBox.classList.add('hidden');
+            }
+          }
+          if (errorMsg) {
+            errorMsg.textContent = data.message || 'Unable to verify or register participant.';
+          }
+          return;
         }
-        if (res.ok && data.success && recoverEmailInput) {
-          recoverEmailInput.value = '';
+
+        if (!data.exists && data.requiresEmail) {
+          awaitingNewEmailRegistration = true;
+          if (emailRegistrationBox) {
+            emailRegistrationBox.classList.remove('hidden');
+          }
+          if (emailInput) {
+            emailInput.focus();
+          }
+          if (errorMsg) {
+            errorMsg.textContent = data.message || 'New user found. Please enter your email address to complete registration.';
+          }
+          return;
         }
+
+        if (data.isNewParticipant) {
+          alert('Registration successful! Please remember the PIN for next time login, Click ok the proceed to the chapter study!');
+        }
+
+        awaitingNewEmailRegistration = false;
+        if (emailRegistrationBox) {
+          emailRegistrationBox.classList.add('hidden');
+        }
+        if (emailInput) {
+          emailInput.value = '';
+        }
+
+        const verifiedName = data.participant?.name || name;
+        enterSessionLobby(roomId, verifiedName, currentPlayerPin);
       } catch (err) {
-        console.error('Recover PIN error:', err);
-        if (recoverPinMsg) {
-          recoverPinMsg.style.color = '#dc2626';
-          recoverPinMsg.textContent = 'Server error while sending email. Please try again.';
+        console.error('Participant check/register error:', err);
+        if (errorMsg) {
+          errorMsg.textContent = 'Server connection error. Please try again.';
         }
       } finally {
-        sendPinBtn.disabled = false;
+        joinBtn.disabled = false;
       }
     });
   }
@@ -797,10 +752,12 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   socket.on('joined_successfully', ({ roomId, name, mode }) => {
-    playerDisplayName.textContent = currentPlayerPin ? `${name} (#${currentPlayerPin})` : name;
-    joinBox.classList.add('hidden');
-    if (!isInReadingPhase && questionBox.classList.contains('hidden') && scoreboardBox.classList.contains('hidden')) {
-      waitingBox.classList.remove('hidden');
+    if (playerDisplayName) {
+      playerDisplayName.textContent = currentPlayerPin ? `${name} (#${currentPlayerPin})` : name;
+    }
+    if (joinBox) joinBox.classList.add('hidden');
+    if (!isInReadingPhase && questionBox && questionBox.classList.contains('hidden') && scoreboardBox && scoreboardBox.classList.contains('hidden')) {
+      if (waitingBox) waitingBox.classList.remove('hidden');
     }
     if (mode) {
       roomGameMode = mode;
@@ -809,7 +766,9 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  socket.on('error_msg', (msg) => { errorMsg.textContent = msg; });
+  socket.on('error_msg', (msg) => {
+    if (errorMsg) errorMsg.textContent = msg;
+  });
 
   socket.on('start_reading_phase', ({ chapterText, readingTime }) => {
     isInReadingPhase = true;
@@ -818,10 +777,10 @@ document.addEventListener('DOMContentLoaded', () => {
     isVoicePausedByUser = false;
     pauseBgMusic();
 
-    document.getElementById('join-box').classList.add('hidden');
-    document.getElementById('waiting-box').classList.add('hidden');
-    document.getElementById('question-box').classList.add('hidden');
-    document.getElementById('scoreboard-box').classList.add('hidden');
+    if (joinBox) joinBox.classList.add('hidden');
+    if (waitingBox) waitingBox.classList.add('hidden');
+    if (questionBox) questionBox.classList.add('hidden');
+    if (scoreboardBox) scoreboardBox.classList.add('hidden');
 
     const readingBox = document.getElementById('reading-box');
     if (readingBox) readingBox.classList.remove('hidden');
@@ -874,9 +833,9 @@ document.addEventListener('DOMContentLoaded', () => {
     if (paperInterval) clearInterval(paperInterval);
     if (paperTimerContainer) paperTimerContainer.classList.add('hidden');
 
-    waitingBox.classList.add('hidden');
-    scoreboardBox.classList.add('hidden');
-    questionBox.classList.remove('hidden');
+    if (waitingBox) waitingBox.classList.add('hidden');
+    if (scoreboardBox) scoreboardBox.classList.add('hidden');
+    if (questionBox) questionBox.classList.remove('hidden');
 
     if (timerContainer) { timerContainer.style.display = 'flex'; }
 
@@ -891,24 +850,26 @@ document.addEventListener('DOMContentLoaded', () => {
       explanation: parsed.explanation
     });
 
-    answerStatus.textContent = '';
-    questionText.textContent = `Q${data.questionNumber}: ${parsed.question}`;
+    if (answerStatus) answerStatus.textContent = '';
+    if (questionText) questionText.textContent = `Q${data.questionNumber}: ${parsed.question}`;
 
-    optionsContainer.innerHTML = '';
-    data.options.forEach((opt, index) => {
-      const btn = document.createElement('button');
-      btn.className = 'option-btn';
-      btn.dataset.baseLabel = opt;
-      btn.textContent = opt;
-      btn.addEventListener('click', () => submitAnswer(index, btn));
-      optionsContainer.appendChild(btn);
-    });
+    if (optionsContainer) {
+      optionsContainer.innerHTML = '';
+      data.options.forEach((opt, index) => {
+        const btn = document.createElement('button');
+        btn.className = 'option-btn';
+        btn.dataset.baseLabel = opt;
+        btn.textContent = opt;
+        btn.addEventListener('click', () => submitAnswer(index, btn));
+        optionsContainer.appendChild(btn);
+      });
+    }
   });
 
   socket.on('next_rapid_question', (data) => {
     const parsed = splitQuestionAndExplanation(data.question);
     const questionKey = `${data.questionIndex}::${parsed.question}`;
-    const isSameQuestion = (questionKey === lastRenderedRapidQuestionKey) && !questionBox.classList.contains('hidden');
+    const isSameQuestion = (questionKey === lastRenderedRapidQuestionKey) && questionBox && !questionBox.classList.contains('hidden');
     lastRenderedRapidQuestionKey = questionKey;
 
     finishReadingPhaseAndResumeMusic();
@@ -919,21 +880,21 @@ document.addEventListener('DOMContentLoaded', () => {
     const totalCountEl = document.getElementById('total-questions-count');
     if (totalCountEl && data.total) { totalCountEl.textContent = data.total; }
 
-    waitingBox.classList.add('hidden');
-    scoreboardBox.classList.add('hidden');
-    questionBox.classList.remove('hidden');
+    if (waitingBox) waitingBox.classList.add('hidden');
+    if (scoreboardBox) scoreboardBox.classList.add('hidden');
+    if (questionBox) questionBox.classList.remove('hidden');
 
     if (timerContainer) { timerContainer.style.display = 'flex'; }
 
-    if (isSameQuestion && optionsContainer.children.length > 0) {
+    if (isSameQuestion && optionsContainer && optionsContainer.children.length > 0) {
       return;
     }
 
     selectedBtnRef = null;
     currentQuestionExplanation = parsed.explanation;
     resetExplanationBox();
-    answerStatus.textContent = '';
-    questionText.textContent = `Q${data.questionIndex}/${data.total}: ${parsed.question}`;
+    if (answerStatus) answerStatus.textContent = '';
+    if (questionText) questionText.textContent = `Q${data.questionIndex}/${data.total}: ${parsed.question}`;
 
     recordDisplayedQuestion({
       key: questionKey,
@@ -943,15 +904,17 @@ document.addEventListener('DOMContentLoaded', () => {
       explanation: parsed.explanation
     });
 
-    optionsContainer.innerHTML = '';
-    data.options.forEach((opt, index) => {
-      const btn = document.createElement('button');
-      btn.className = 'option-btn';
-      btn.dataset.baseLabel = opt;
-      btn.textContent = opt;
-      btn.addEventListener('click', () => submitRapidAnswer(index, btn));
-      optionsContainer.appendChild(btn);
-    });
+    if (optionsContainer) {
+      optionsContainer.innerHTML = '';
+      data.options.forEach((opt, index) => {
+        const btn = document.createElement('button');
+        btn.className = 'option-btn';
+        btn.dataset.baseLabel = opt;
+        btn.textContent = opt;
+        btn.addEventListener('click', () => submitRapidAnswer(index, btn));
+        optionsContainer.appendChild(btn);
+      });
+    }
   });
 
   function submitAnswer(selectedIndex, clickedBtn) {
@@ -985,9 +948,9 @@ document.addEventListener('DOMContentLoaded', () => {
     resetExplanationBox();
     resetAttemptRecords();
 
-    waitingBox.classList.add('hidden');
-    scoreboardBox.classList.add('hidden');
-    questionBox.classList.remove('hidden');
+    if (waitingBox) waitingBox.classList.add('hidden');
+    if (scoreboardBox) scoreboardBox.classList.add('hidden');
+    if (questionBox) questionBox.classList.remove('hidden');
 
     const safeQuestions = Array.isArray(questions) ? questions : [];
     paperStartTime = Date.now();
@@ -1078,7 +1041,9 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }, 1000);
 
-    questionText.innerHTML = `<h3 style="color: #004c8f; text-align: center; margin-bottom: 5px;">📝 Chapter Paper Exam</h3>`;
+    if (questionText) {
+      questionText.innerHTML = `<h3 style="color: #004c8f; text-align: center; margin-bottom: 5px;">📝 Chapter Paper Exam</h3>`;
+    }
 
     let htmlContent = '';
     safeQuestions.forEach((q, qIndex) => {
@@ -1098,7 +1063,9 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     htmlContent += `<button type="button" id="submit-paper-btn" style="background-color: #16a34a; margin-top: 10px;">Submit Paper</button>`;
-    optionsContainer.innerHTML = htmlContent;
+    if (optionsContainer) {
+      optionsContainer.innerHTML = htmlContent;
+    }
 
     const submitPaperBtn = document.getElementById('submit-paper-btn');
     if (submitPaperBtn) {
@@ -1110,8 +1077,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (paperInterval) clearInterval(paperInterval);
     if (paperTimerContainer) paperTimerContainer.classList.add('hidden');
 
-    questionBox.classList.add('hidden');
-    scoreboardBox.classList.remove('hidden');
+    if (questionBox) questionBox.classList.add('hidden');
+    if (scoreboardBox) scoreboardBox.classList.remove('hidden');
 
     const manualNotice = document.getElementById('manual-wait-notice');
     if (manualNotice) manualNotice.classList.add('hidden');
@@ -1122,7 +1089,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const myTotalTimeEl = document.getElementById('my-total-time');
     if (myTotalTimeEl) myTotalTimeEl.textContent = timeTaken || 0;
 
-    answerStatus.textContent = `Quiz Completed! You scored ${score} out of ${total * 15} points.`;
+    if (answerStatus) answerStatus.textContent = `Quiz Completed! You scored ${score} out of ${total * 15} points.`;
     const scoreboardTitle = document.getElementById('scoreboard-title');
     if (scoreboardTitle) scoreboardTitle.textContent = 'Exam Completed Successfully';
 
@@ -1132,10 +1099,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
   socket.on('answer_confirmed', ({ isCorrect, correctAnswer } = {}) => {
     if (isCorrect === true) {
-      answerStatus.textContent = '✓ Correct Answer';
+      if (answerStatus) answerStatus.textContent = '✓ Correct Answer';
       playSoundEffect(correctSfx);
     } else if (isCorrect === false) {
-      answerStatus.textContent = '✗ Incorrect Answer';
+      if (answerStatus) answerStatus.textContent = '✗ Incorrect Answer';
       playSoundEffect(wrongSfx);
     }
     recordAnswerOutcome(isCorrect === true, correctAnswer);
@@ -1145,10 +1112,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
   socket.on('answer_feedback', ({ correct, correctAnswer, score, earned }) => {
     if (correct) {
-      answerStatus.textContent = `✓ Correct Answer (+${earned} pts)`;
+      if (answerStatus) answerStatus.textContent = `✓ Correct Answer (+${earned} pts)`;
       playSoundEffect(correctSfx);
     } else {
-      answerStatus.textContent = `✗ Incorrect Answer (${earned} pts)`;
+      if (answerStatus) answerStatus.textContent = `✗ Incorrect Answer (${earned} pts)`;
       playSoundEffect(wrongSfx);
     }
     recordAnswerOutcome(Boolean(correct), correctAnswer);
@@ -1163,16 +1130,16 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   socket.on('timer_tick', (timeLeft) => {
-    if (!paperInterval) { timerDisplay.textContent = timeLeft; }
+    if (!paperInterval && timerDisplay) { timerDisplay.textContent = timeLeft; }
   });
 
   socket.on('leaderboard_data', (leaderboard) => {
     if (paperInterval) clearInterval(paperInterval);
     if (paperTimerContainer) paperTimerContainer.classList.add('hidden');
 
-    questionBox.classList.add('hidden');
-    waitingBox.classList.add('hidden');
-    scoreboardBox.classList.remove('hidden');
+    if (questionBox) questionBox.classList.add('hidden');
+    if (waitingBox) waitingBox.classList.add('hidden');
+    if (scoreboardBox) scoreboardBox.classList.remove('hidden');
 
     const manualNotice = document.getElementById('manual-wait-notice');
     if (manualNotice) {
@@ -1185,15 +1152,17 @@ document.addEventListener('DOMContentLoaded', () => {
       if (myScoreEl) myScoreEl.textContent = me.score;
     }
 
-    scoreList.innerHTML = leaderboard.map((p, index) => {
-      const isMe = p.id === socket.id;
-      return `
-        <li style="display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; margin: 4px 0; border-radius: 4px; ${isMe ? 'font-weight: 600; background: #e0f2fe; border: 1px solid #7dd3fc;' : 'background: #f8fafc;'}">
-          <span><strong>#${index + 1}</strong> ${escapeHtml(p.name)} ${isMe ? '(You)' : ''}</span>
-          <span><strong>${p.score}</strong> pts</span>
-        </li>
-      `;
-    }).join('');
+    if (scoreList) {
+      scoreList.innerHTML = leaderboard.map((p, index) => {
+        const isMe = p.id === socket.id;
+        return `
+          <li style="display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; margin: 4px 0; border-radius: 4px; ${isMe ? 'font-weight: 600; background: #e0f2fe; border: 1px solid #7dd3fc;' : 'background: #f8fafc;'}">
+            <span><strong>#${index + 1}</strong> ${escapeHtml(p.name)} ${isMe ? '(You)' : ''}</span>
+            <span><strong>${p.score}</strong> pts</span>
+          </li>
+        `;
+      }).join('');
+    }
   });
 
   socket.on('participant_final_results', (leaderboard) => {
@@ -1203,9 +1172,9 @@ document.addEventListener('DOMContentLoaded', () => {
     if (paperInterval) clearInterval(paperInterval);
     if (paperTimerContainer) paperTimerContainer.classList.add('hidden');
 
-    questionBox.classList.add('hidden');
-    waitingBox.classList.add('hidden');
-    scoreboardBox.classList.remove('hidden');
+    if (questionBox) questionBox.classList.add('hidden');
+    if (waitingBox) waitingBox.classList.add('hidden');
+    if (scoreboardBox) scoreboardBox.classList.remove('hidden');
 
     const manualNotice = document.getElementById('manual-wait-notice');
     if (manualNotice) manualNotice.classList.add('hidden');
@@ -1222,26 +1191,28 @@ document.addEventListener('DOMContentLoaded', () => {
     const scoreboardTitle = document.getElementById('scoreboard-title');
     if (scoreboardTitle) scoreboardTitle.textContent = `🎉 Assessment Finished: Rank #${myIndex + 1} 🎉`;
 
-    scoreList.innerHTML = leaderboard.map((p, index) => {
-      const isMe = p.id === socket.id;
-      let rankBadge = `#${index + 1}`;
-      if (index === 0) rankBadge = '🥇 1st';
-      if (index === 1) rankBadge = '🥈 2nd';
-      if (index === 2) rankBadge = '🥉 3rd';
+    if (scoreList) {
+      scoreList.innerHTML = leaderboard.map((p, index) => {
+        const isMe = p.id === socket.id;
+        let rankBadge = `#${index + 1}`;
+        if (index === 0) rankBadge = '🥇 1st';
+        if (index === 1) rankBadge = '🥈 2nd';
+        if (index === 2) rankBadge = '🥉 3rd';
 
-      return `
-        <li style="display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; margin: 4px 0; border-radius: 4px; ${isMe ? 'font-weight: 700; background: #e0f2fe; border: 1px solid #38bdf8;' : 'background: #f8fafc;'}">
-          <div>
-            <span style="display: inline-block; width: 55px; font-weight: bold; color: ${index < 3 ? '#b45309' : '#334155'};">${rankBadge}</span>
-            <span>${escapeHtml(p.name)} ${isMe ? '(You)' : ''}</span>
-          </div>
-          <div style="text-align: right;">
-            <strong style="color: #004c8f;">${p.score}</strong> pts
-            <span style="font-size: 11px; color: #64748b; display: block;">(${p.totalTime || 0}s)</span>
-          </div>
-        </li>
-      `;
-    }).join('');
+        return `
+          <li style="display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; margin: 4px 0; border-radius: 4px; ${isMe ? 'font-weight: 700; background: #e0f2fe; border: 1px solid #38bdf8;' : 'background: #f8fafc;'}">
+            <div>
+              <span style="display: inline-block; width: 55px; font-weight: bold; color: ${index < 3 ? '#b45309' : '#334155'};">${rankBadge}</span>
+              <span>${escapeHtml(p.name)} ${isMe ? '(You)' : ''}</span>
+            </div>
+            <div style="text-align: right;">
+              <strong style="color: #004c8f;">${p.score}</strong> pts
+              <span style="font-size: 11px; color: #64748b; display: block;">(${p.totalTime || 0}s)</span>
+            </div>
+          </li>
+        `;
+      }).join('');
+    }
 
     renderQuizSummary();
     loadAndRenderParticipantProgress();
@@ -1260,4 +1231,3 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 });
-
