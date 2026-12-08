@@ -60,6 +60,10 @@ document.addEventListener('DOMContentLoaded', () => {
           if (data.user.role === 'admin') {
             document.getElementById('view-admin').classList.remove('hidden');
             if (typeof loadAdminUsers === 'function') loadAdminUsers();
+			if (typeof window.refreshProgressReportFilters === 'function') {
+			  window.refreshProgressReportFilters();
+			}
+			
             if (typeof loadTopicsMaster === 'function') loadTopicsMaster();
           } else {
             document.getElementById('view-participant').classList.remove('hidden');

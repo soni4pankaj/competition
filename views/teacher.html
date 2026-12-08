@@ -19,6 +19,9 @@
 
   <!-- Teacher Script -->
   <script src="/js/teacher.js" defer></script>
+
+  <!-- Participant Progress & Weak-Point Report Script -->
+  <script src="/js/progress-report.js" defer></script>
 </head>
 <body>
 
@@ -194,6 +197,79 @@
       </div>
     </div>
 
+    <!-- Chapter Management Section -->
+    <div class="bg-slate-900/40 p-6 rounded-3xl border border-white/10 backdrop-blur-xl space-y-4">
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <h2 class="text-lg font-semibold text-white flex items-center gap-2">
+            <span data-icon="file-text" class="w-5 h-5 text-purple-400"></span>
+            Chapter & Content Manager
+          </h2>
+          <p class="text-xs text-slate-400">Add and edit reading material for assigned topics to enable chapter-based quizzes.</p>
+        </div>
+        <button id="open-add-chapter-modal-btn" class="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold shadow-lg shadow-purple-600/30 transition-all flex items-center gap-1.5">
+          <span data-icon="plus" class="w-4 h-4"></span>
+          <span>Add Chapter</span>
+        </button>
+      </div>
+
+      <div class="rounded-2xl border border-white/10 bg-slate-950/40 backdrop-blur-xl overflow-hidden">
+        <table>
+          <thead>
+            <tr class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
+              <th class="text-left">Topic</th>
+              <th class="text-left">Chapter Title</th>
+              <th class="text-left">Content Snippet</th>
+              <th class="text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="chapters-table-body">
+            <tr>
+              <td colspan="4" class="px-4 py-6 text-center text-xs text-slate-500">Loading chapters...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Participant Chapter Progress & Weak-Point Report Section -->
+    <div id="participant-progress-report-panel" class="bg-slate-900/40 p-6 rounded-3xl border border-white/10 backdrop-blur-xl space-y-4">
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div>
+          <h2 class="text-lg font-semibold text-white flex items-center gap-2">
+            <span data-icon="bar-chart-2" class="w-5 h-5 text-purple-400"></span>
+            Participant Chapter Progress & Weak-Point Report
+          </h2>
+          <p class="text-xs text-slate-400">Pick one, multiple, or all participants and filter by chapter to diagnose weak spots and export CSV or PDF.</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" id="report-generate-btn" class="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold shadow-lg shadow-purple-600/30 transition-all">Generate Cards</button>
+          <button type="button" id="report-export-csv-btn" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow-lg shadow-emerald-600/30 transition-all">Export CSV</button>
+          <button type="button" id="report-export-pdf-btn" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow-lg shadow-emerald-600/30 transition-all">Export PDF</button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <label for="report-participant-select" class="text-xs font-medium text-slate-300">Select Participants (Ctrl/Cmd + Click for multiple)</label>
+            <button type="button" id="report-select-all-participants-btn" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow-lg shadow-emerald-600/30 transition-all">Reset to All</button>
+          </div>
+          <select id="report-participant-select" multiple size="4" class="w-full px-3 py-2 rounded-xl bg-slate-950/60 border border-white/10 text-xs text-slate-100"></select>
+        </div>
+
+        <div>
+          <label for="report-chapter-select" class="block text-xs font-medium text-slate-300 mb-1">Select Chapter</label>
+          <select id="report-chapter-select" class="w-full px-3 py-2.5 rounded-xl bg-slate-950/60 border border-white/10 text-xs text-slate-100">
+            <option value="all" selected>All Chapters</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="report-status-msg" class="text-xs text-slate-400"></div>
+      <div id="report-cards-container" class="space-y-4"></div>
+    </div>
+
   </main>
 
   <!-- Question Add/Edit Modal -->
@@ -245,42 +321,6 @@
           <button type="submit" class="px-4 py-2 rounded-xl bg-purple-600 text-white text-xs font-semibold hover:bg-purple-500 transition-all">Save Question</button>
         </div>
       </form>
-    </div>
-  </div>
-
-  <!-- Chapter Management Section -->
-
-  <div class="bg-slate-900/40 p-6 rounded-3xl border border-white/10 backdrop-blur-xl space-y-4">
-    <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
-      <div>
-        <h2 class="text-lg font-semibold text-white flex items-center gap-2">
-          <span data-icon="file-text" class="w-5 h-5 text-purple-400"></span>
-          Chapter & Content Manager
-        </h2>
-        <p class="text-xs text-slate-400">Add and edit reading material for assigned topics to enable chapter-based quizzes.</p>
-      </div>
-      <button id="open-add-chapter-modal-btn" class="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold shadow-lg shadow-purple-600/30 transition-all flex items-center gap-1.5">
-        <span data-icon="plus" class="w-4 h-4"></span>
-        <span>Add Chapter</span>
-      </button>
-    </div>
-
-    <div class="rounded-2xl border border-white/10 bg-slate-950/40 backdrop-blur-xl overflow-hidden">
-      <table>
-        <thead>
-          <tr class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
-            <th class="text-left">Topic</th>
-            <th class="text-left">Chapter Title</th>
-            <th class="text-left">Content Snippet</th>
-            <th class="text-right">Actions</th>
-          </tr>
-        </thead>
-        <tbody id="chapters-table-body">
-          <tr>
-            <td colspan="4" class="px-4 py-6 text-center text-xs text-slate-500">Loading chapters...</td>
-          </tr>
-        </tbody>
-      </table>
     </div>
   </div>
 

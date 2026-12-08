@@ -855,6 +855,379 @@ app.post('/api/topics/:topicId/bulk-upload', upload.single('file'), async (req, 
   }
 });
 
+// Participant Chapter Progress & Weak-Point Report (JSON, CSV, or Printable HTML/PDF)
+// Query params:
+//   participants: "all" or comma-separated "nameKey::pin" (e.g. "sandeep::1234,riya::5678")
+//   chapterId:    "all" or a specific chapterId
+//   format:       "json" (default) | "csv" | "pdf"
+app.get('/api/reports/participant-chapter-progress', async (req, res) => {
+  try {
+    const rawParticipants = String(req.query.participants || 'all').trim();
+    const rawChapterId = String(req.query.chapterId || 'all').trim();
+    const format = String(req.query.format || 'json').trim().toLowerCase();
+
+    const selectedParticipantSet =
+      !rawParticipants || rawParticipants.toLowerCase() === 'all'
+        ? null
+        : new Set(
+            rawParticipants
+              .split(',')
+              .map(s => s.trim().toLowerCase())
+              .filter(Boolean)
+          );
+
+    const filterChapterId =
+      !rawChapterId || rawChapterId.toLowerCase() === 'all'
+        ? ''
+        : rawChapterId;
+
+    const [participants, progressDocs, chapters] = await Promise.all([
+      Participant.find({}).lean(),
+      ParticipantProgress.find({}).lean(),
+      Chapter.find({}).lean()
+    ]);
+
+    const chapterTitleMap = new Map(
+      chapters.map(c => [String(c.chapterId || '').trim(), c.title || c.chapterId])
+    );
+
+    const progressByKey = new Map();
+    for (const doc of progressDocs) {
+      const nKey = normalizeParticipantName(doc.name || doc.nameKey || '').toLowerCase();
+      const pPin = String(doc.pin || '').trim();
+      progressByKey.set(`${nKey}::${pPin}`, doc);
+    }
+
+    // Build unified participant list from Participant and ParticipantProgress records
+    const combinedKeys = new Set();
+    const metaByKey = new Map();
+
+    for (const p of participants) {
+      const pName = normalizeParticipantName(p.name);
+      const pPin = String(p.pin || '').trim();
+      const key = `${pName.toLowerCase()}::${pPin}`;
+      if (!pName || !/^\d{4}$/.test(pPin)) continue;
+      combinedKeys.add(key);
+      metaByKey.set(key, {
+        name: pName,
+        pin: pPin,
+        email: String(p.email || '').trim()
+      });
+    }
+
+    for (const [key, doc] of progressByKey.entries()) {
+      const pName = normalizeParticipantName(doc.name || doc.nameKey || '');
+      const pPin = String(doc.pin || '').trim();
+      if (!pName || !/^\d{4}$/.test(pPin)) continue;
+      combinedKeys.add(key);
+      if (!metaByKey.has(key)) {
+        metaByKey.set(key, { name: pName, pin: pPin, email: '' });
+      }
+    }
+
+    const reportCards = [];
+
+    for (const key of combinedKeys) {
+      if (selectedParticipantSet && !selectedParticipantSet.has(key)) {
+        continue;
+      }
+
+      const meta = metaByKey.get(key);
+      const progDoc = progressByKey.get(key);
+      const rawAttempts = Array.isArray(progDoc && progDoc.attempts) ? progDoc.attempts : [];
+
+      const filteredAttempts = filterChapterId
+        ? rawAttempts.filter(att => String(att.chapterId || '').trim() === filterChapterId)
+        : rawAttempts;
+
+      // Aggregate per chapter
+      const chapAggMap = new Map();
+      for (const att of filteredAttempts) {
+        const cId = String(att.chapterId || 'general').trim() || 'general';
+        const cTitle = chapterTitleMap.get(cId) || (cId === 'general' ? 'General Assessment' : cId);
+        const category = String(att.category || 'default').trim();
+
+        if (!chapAggMap.has(cId)) {
+          chapAggMap.set(cId, {
+            chapterId: cId,
+            chapterTitle: cTitle,
+            category,
+            attemptsCount: 0,
+            totalScore: 0,
+            maxPossibleScore: 0,
+            totalQuestions: 0,
+            correctCount: 0,
+            wrongCount: 0,
+            unansweredCount: 0,
+            totalTime: 0,
+            latestScore: att.score || 0,
+            latestAttemptAt: att.completedAt || null
+          });
+        }
+
+        const item = chapAggMap.get(cId);
+        const qCount = att.totalQuestions || 0;
+        item.attemptsCount += 1;
+        item.totalScore += att.score || 0;
+        item.maxPossibleScore += qCount * NEET_MARKS_CORRECT;
+        item.totalQuestions += qCount;
+        item.correctCount += att.correctCount || 0;
+        item.wrongCount += att.wrongCount || 0;
+        item.unansweredCount += att.unansweredCount || 0;
+        item.totalTime += att.timeTaken || 0;
+
+        if (!item.latestAttemptAt || new Date(att.completedAt) > new Date(item.latestAttemptAt)) {
+          item.latestAttemptAt = att.completedAt;
+          item.latestScore = att.score || 0;
+        }
+      }
+
+      const chapterCards = Array.from(chapAggMap.values()).map(item => {
+        const accuracyPct = item.totalQuestions > 0
+          ? Math.round((item.correctCount / item.totalQuestions) * 100)
+          : 0;
+        const scorePct = item.maxPossibleScore > 0
+          ? Math.max(0, Math.round((item.totalScore / item.maxPossibleScore) * 100))
+          : 0;
+
+        // Weak point rule: accuracy < 60% OR score percentage < 50% (or net negative score)
+        const isWeak = item.totalQuestions > 0 && (accuracyPct < 60 || scorePct < 50 || item.totalScore < 0);
+
+        let weakReason = 'Strong performance';
+        if (isWeak) {
+          const reasons = [];
+          if (accuracyPct < 60) reasons.push(`Accuracy ${accuracyPct}% (<60%)`);
+          if (item.wrongCount > item.correctCount) reasons.push(`High negative marking (${item.wrongCount} wrong)`);
+          if (item.unansweredCount > 0) reasons.push(`${item.unansweredCount} unanswered`);
+          weakReason = reasons.join(', ') || `Score ${scorePct}%`;
+        }
+
+        return {
+          ...item,
+          accuracyPct,
+          scorePct,
+          isWeak,
+          weakReason
+        };
+      });
+
+      const weakChapters = chapterCards
+        .filter(c => c.isWeak)
+        .sort((a, b) => a.accuracyPct - b.accuracyPct || a.totalScore - b.totalScore);
+
+      const overallQuestions = chapterCards.reduce((s, c) => s + c.totalQuestions, 0);
+      const overallCorrect = chapterCards.reduce((s, c) => s + c.correctCount, 0);
+      const overallWrong = chapterCards.reduce((s, c) => s + c.wrongCount, 0);
+      const overallUnanswered = chapterCards.reduce((s, c) => s + c.unansweredCount, 0);
+      const overallScore = chapterCards.reduce((s, c) => s + c.totalScore, 0);
+      const overallMaxScore = chapterCards.reduce((s, c) => s + c.maxPossibleScore, 0);
+      const overallAccuracyPct = overallQuestions > 0
+        ? Math.round((overallCorrect / overallQuestions) * 100)
+        : 0;
+
+      reportCards.push({
+        key,
+        name: meta.name,
+        pin: meta.pin,
+        email: meta.email,
+        attemptsCount: filteredAttempts.length,
+        overallScore,
+        overallMaxScore,
+        overallAccuracyPct,
+        overallCorrect,
+        overallWrong,
+        overallUnanswered,
+        chapters: chapterCards,
+        weakChapters
+      });
+    }
+
+    reportCards.sort((a, b) => a.name.localeCompare(b.name));
+
+    if (format === 'csv') {
+      const headers = [
+        'Participant Name',
+        'PIN',
+        'Email',
+        'Chapter ID',
+        'Chapter Title',
+        'Category',
+        'Attempts',
+        'NEET Score',
+        'Max Score',
+        'Accuracy %',
+        'Correct (+4)',
+        'Wrong (-1)',
+        'Unanswered (0)',
+        'Status',
+        'Weak Point Diagnosis'
+      ];
+
+      const escapeCsv = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const rows = [headers.map(escapeCsv).join(',')];
+
+      for (const card of reportCards) {
+        if (!card.chapters.length) {
+          rows.push([
+            card.name,
+            card.pin,
+            card.email,
+            filterChapterId || 'ALL',
+            filterChapterId ? (chapterTitleMap.get(filterChapterId) || filterChapterId) : 'All Chapters',
+            '',
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            'No Attempts',
+            'No quiz attempts recorded in selected scope'
+          ].map(escapeCsv).join(','));
+          continue;
+        }
+
+        for (const ch of card.chapters) {
+          rows.push([
+            card.name,
+            card.pin,
+            card.email,
+            ch.chapterId,
+            ch.chapterTitle,
+            ch.category,
+            ch.attemptsCount,
+            ch.totalScore,
+            ch.maxPossibleScore,
+            ch.accuracyPct,
+            ch.correctCount,
+            ch.wrongCount,
+            ch.unansweredCount,
+            ch.isWeak ? 'WEAK POINT' : 'STRONG',
+            ch.weakReason
+          ].map(escapeCsv).join(','));
+        }
+      }
+
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="participant-chapter-progress-report.csv"');
+      return res.send(rows.join('\n'));
+    }
+
+    if (format === 'pdf') {
+      const escapeHtmlLocal = (s) => String(s ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+
+      const cardsHtml = reportCards.map(card => {
+        const weakSummaryText = card.weakChapters.length > 0
+          ? card.weakChapters.map(w => `${escapeHtmlLocal(w.chapterTitle)} (${w.accuracyPct}% acc)`).join(', ')
+          : 'None identified';
+
+        const chapRowsHtml = card.chapters.length > 0
+          ? card.chapters.map(ch => `
+              <tr>
+                <td>${escapeHtmlLocal(ch.chapterTitle)}</td>
+                <td>${escapeHtmlLocal(ch.category)}</td>
+                <td>${ch.attemptsCount}</td>
+                <td><strong>${ch.totalScore}</strong> / ${ch.maxPossibleScore}</td>
+                <td>${ch.accuracyPct}%</td>
+                <td>+${ch.correctCount * 4} (${ch.correctCount})</td>
+                <td>-${ch.wrongCount * 1} (${ch.wrongCount})</td>
+                <td>${ch.unansweredCount}</td>
+                <td style="color:${ch.isWeak ? '#b91c1c' : '#15803d'};font-weight:700;">
+                  ${ch.isWeak ? 'WEAK' : 'STRONG'} — ${escapeHtmlLocal(ch.weakReason)}
+                </td>
+              </tr>
+            `).join('')
+          : `<tr><td colspan="9" style="text-align:center;color:#64748b;">No attempts found for the selected chapter filter.</td></tr>`;
+
+        return `
+          <div style="border:1px solid #cbd5e1;border-radius:8px;padding:16px;margin-bottom:20px;page-break-inside:avoid;">
+            <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:10px;">
+              <div>
+                <h2 style="margin:0;font-size:17px;color:#0f172a;">${escapeHtmlLocal(card.name)} <span style="color:#475569;font-size:13px;">(#${escapeHtmlLocal(card.pin)})</span></h2>
+                <div style="font-size:12px;color:#64748b;">${escapeHtmlLocal(card.email || 'No email recorded')}</div>
+              </div>
+              <div style="text-align:right;font-size:12px;">
+                <div><strong>Overall NEET Score:</strong> ${card.overallScore} / ${card.overallMaxScore}</div>
+                <div><strong>Overall Accuracy:</strong> ${card.overallAccuracyPct}% (${card.attemptsCount} attempt(s))</div>
+              </div>
+            </div>
+            <div style="font-size:12px;margin-bottom:10px;background:#fef2f2;padding:8px 10px;border-radius:6px;color:#991b1b;">
+              <strong>Weak Point Focus:</strong> ${weakSummaryText}
+            </div>
+            <table style="width:100%;border-collapse:collapse;font-size:11.5px;">
+              <thead>
+                <tr style="background:#f1f5f9;text-align:left;">
+                  <th style="padding:6px;border:1px solid #cbd5e1;">Chapter</th>
+                  <th style="padding:6px;border:1px solid #cbd5e1;">Topic</th>
+                  <th style="padding:6px;border:1px solid #cbd5e1;">Attempts</th>
+                  <th style="padding:6px;border:1px solid #cbd5e1;">Score</th>
+                  <th style="padding:6px;border:1px solid #cbd5e1;">Accuracy</th>
+                  <th style="padding:6px;border:1px solid #cbd5e1;">+4 Marks</th>
+                  <th style="padding:6px;border:1px solid #cbd5e1;">-1 Marks</th>
+                  <th style="padding:6px;border:1px solid #cbd5e1;">Unanswered</th>
+                  <th style="padding:6px;border:1px solid #cbd5e1;">Weak Point Analysis</th>
+                </tr>
+              </thead>
+              <tbody>${chapRowsHtml}</tbody>
+            </table>
+          </div>
+        `;
+      }).join('');
+
+      return res.send(`
+        <!DOCTYPE html>
+        <html lang="en">
+        <head>
+          <meta charset="UTF-8" />
+          <title>Participant Chapter Progress & Weak Point Report</title>
+          <style>
+            body { font-family: Arial, sans-serif; margin: 24px; color: #0f172a; }
+            td, th { padding: 6px 8px; border: 1px solid #cbd5e1; }
+            @media print { .no-print { display: none; } body { margin: 10px; } }
+          </style>
+        </head>
+        <body>
+          <div class="no-print" style="margin-bottom:16px;display:flex;gap:10px;align-items:center;">
+            <button onclick="window.print()" style="padding:8px 16px;background:#0f172a;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:600;">
+              Save as PDF / Print
+            </button>
+            <span style="font-size:12px;color:#475569;">Tip: Choose "Save as PDF" in the print dialog.</span>
+          </div>
+          <h1 style="margin:0 0 4px 0;font-size:22px;">NEET Participant Chapter Progress & Weak-Point Report</h1>
+          <p style="margin:0 0 18px 0;font-size:12px;color:#475569;">
+            Generated on ${new Date().toLocaleString('en-IN')} | Participants: ${escapeHtmlLocal(rawParticipants || 'All')} | Chapter: ${escapeHtmlLocal(rawChapterId || 'All')}
+          </p>
+          ${cardsHtml || '<p>No participant records match your selection.</p>'}
+        </body>
+        </html>
+      `);
+    }
+
+    return res.json({
+      success: true,
+      filters: {
+        participants: rawParticipants || 'all',
+        chapterId: filterChapterId || 'all'
+      },
+      totalParticipants: reportCards.length,
+      reports: reportCards
+    });
+  } catch (err) {
+    console.error('Error generating participant chapter progress report:', err);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to generate participant chapter progress report.'
+    });
+  }
+});
+
+
+
 // --- SOCKET.IO REAL-TIME GAME LOGIC ---
 async function runRapidFireQuestion(roomId) {
   const room = rooms[roomId];
