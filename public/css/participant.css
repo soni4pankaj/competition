@@ -434,6 +434,8 @@ li {
 }
 
 .chapter-content-box {
+	white-space: pre-wrap;
+	word-wrap: break-word;
   background: #f8fafc;
   border: 1px solid #cbd5e1;
   padding: 16px;
@@ -443,7 +445,9 @@ li {
   font-size: 13px;
   line-height: 1.6;
   margin-bottom: 15px;
-  text-align: left;
+  text-align: justify;
+  text-justify: inter-word;
+  hyphens: auto;
   color: #1e293b;
 }
 
