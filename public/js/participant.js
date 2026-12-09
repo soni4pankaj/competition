@@ -789,10 +789,11 @@ document.addEventListener('DOMContentLoaded', () => {
     const readingBox = document.getElementById('reading-box');
     if (readingBox) readingBox.classList.remove('hidden');
 
-    const contentBox = document.getElementById('chapter-content-box');
-    if (contentBox) contentBox.innerHTML = chapterText;
+    const safeChapterText = normalizeChapterText(chapterText);
+	const contentBox = document.getElementById('chapter-content-box');
+    if (contentBox) contentBox.innerHTML = safeChapterText;
 
-    currentPlainChapterText = htmlToPlainText(chapterText);
+    currentPlainChapterText = htmlToPlainText(safeChapterText);
     chapterSentences = buildChapterSentences(currentPlainChapterText);
     updateVoiceButtonLabel();
 
@@ -1245,3 +1246,18 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 });
+
+function normalizeChapterText(rawText) {
+    return String(rawText || '')
+      .replace(/\r\n/g, '\n')
+      .replace(/\\n/g, '\n');
+  }
+
+  function htmlToPlainText(htmlOrText) {
+    const normalized = normalizeChapterText(htmlOrText);
+    const temp = document.createElement('div');
+    temp.innerHTML = normalized;
+    return (temp.textContent || temp.innerText || '').replace(/\s+/g, ' ').trim();
+  }
+  
+  

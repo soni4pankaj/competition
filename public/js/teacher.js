@@ -1,5 +1,23 @@
 // --- Teacher Dashboard & Socket Room Management Script ---
 
+window.teacherChaptersMap = window.teacherChaptersMap || {};
+window.teacherQuestionsMap = window.teacherQuestionsMap || {};
+
+function normalizeChapterText(rawText) {
+  return String(rawText || '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\\n/g, '\n');
+}
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 async function loadTeacherData() {
   try {
     const response = await fetch('/api/current-user');
@@ -122,7 +140,7 @@ async function populateExcelChapterDropdown(topic) {
     }
 
     chapterSelect.innerHTML = '<option value="">-- Select Chapter --</option>' +
-      chapters.map(c => `<option value="${c.chapterId}">${c.title}</option>`).join('');
+      chapters.map(c => `<option value="${escapeHtml(c.chapterId)}">${escapeHtml(c.title)}</option>`).join('');
     chapterSelect.disabled = false;
     setExcelStatus('Select a chapter to enable Excel file upload.');
   } catch (err) {
@@ -158,7 +176,7 @@ window.initTeacherDashboard = function(user) {
   if (topicSelect) {
     topicSelect.innerHTML = '';
     topics.forEach(topic => {
-      topicSelect.innerHTML += `<option value="${topic}">${topic}</option>`;
+      topicSelect.innerHTML += `<option value="${escapeHtml(topic)}">${escapeHtml(topic)}</option>`;
     });
   }
 
@@ -167,7 +185,7 @@ window.initTeacherDashboard = function(user) {
   if (manageTopicSelect) {
     manageTopicSelect.innerHTML = '';
     topics.forEach(topic => {
-      manageTopicSelect.innerHTML += `<option value="${topic}">${topic}</option>`;
+      manageTopicSelect.innerHTML += `<option value="${escapeHtml(topic)}">${escapeHtml(topic)}</option>`;
     });
   }
 
@@ -176,7 +194,7 @@ window.initTeacherDashboard = function(user) {
   if (excelTopicSelect) {
     const previousExcelTopic = excelTopicSelect.value;
     excelTopicSelect.innerHTML = '<option value="">-- Select Topic --</option>' +
-      topics.map(t => `<option value="${t}">${t}</option>`).join('');
+      topics.map(t => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join('');
 
     if (previousExcelTopic && topics.includes(previousExcelTopic)) {
       excelTopicSelect.value = previousExcelTopic;
@@ -190,13 +208,13 @@ window.initTeacherDashboard = function(user) {
   // 4. Update the chapter modal topic selector if present
   const modalChapterTopic = document.getElementById('modal-chapter-topic');
   if (modalChapterTopic) {
-    modalChapterTopic.innerHTML = topics.map(t => `<option value="${t}">${t}</option>`).join('');
+    modalChapterTopic.innerHTML = topics.map(t => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join('');
   }
 
   // 5. Restrict question modal topic dropdown as well
   const modalQuestionTopic = document.getElementById('modal-question-topic');
   if (modalQuestionTopic) {
-    modalQuestionTopic.innerHTML = topics.map(t => `<option value="${t}">${t}</option>`).join('');
+    modalQuestionTopic.innerHTML = topics.map(t => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join('');
   }
 
   const modeSelect = document.getElementById('teacher-mode-select');
@@ -392,7 +410,7 @@ document.addEventListener('DOMContentLoaded', () => {
         );
       });
 
-      socket.on('room_ready', ({ qrCode, roomId }) => {
+      socket.on('room_ready', ({ qrCode }) => {
         clearRoomWarning();
         const qrImg = document.getElementById('lobby-qr-img');
         const lobbyCard = document.getElementById('teacher-lobby-card');
@@ -420,9 +438,9 @@ document.addEventListener('DOMContentLoaded', () => {
               <li class="w-full flex items-center justify-between px-3 py-2 rounded-lg bg-purple-500/10 border border-purple-500/20 text-purple-200">
                 <div class="flex items-center gap-2">
                   <span class="font-bold text-sm">${rankIcon}</span>
-                  <span class="font-semibold">#${index + 1} ${p.name}</span>
+                  <span class="font-semibold">#${index + 1} ${escapeHtml(p.name)}</span>
                 </div>
-                <span class="font-bold text-white">${p.score} pts</span>
+                <span class="font-bold text-white">${escapeHtml(String(p.score))} pts</span>
               </li>
             `;
           });
@@ -452,11 +470,11 @@ document.addEventListener('DOMContentLoaded', () => {
               <li class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-purple-500/10 border border-purple-500/20 text-purple-200 mb-1">
                 <div class="flex items-center gap-2">
                   <span class="font-bold text-sm">${rankIcon}</span>
-                  <span class="font-semibold text-white">${p.name}</span>
+                  <span class="font-semibold text-white">${escapeHtml(p.name)}</span>
                 </div>
                 <div class="text-right">
-                  <span class="font-bold text-emerald-400">${p.score} pts</span>
-                  <span class="text-[11px] text-slate-400 block">(${p.totalTime || 0}s)</span>
+                  <span class="font-bold text-emerald-400">${escapeHtml(String(p.score))} pts</span>
+                  <span class="text-[11px] text-slate-400 block">(${escapeHtml(String(p.totalTime || 0))}s)</span>
                 </div>
               </li>
             `;
@@ -578,7 +596,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const topics = currentUser.assignedTopics || ['default'];
       const modalTopicSelect = document.getElementById('modal-chapter-topic');
       if (modalTopicSelect) {
-        modalTopicSelect.innerHTML = topics.map(t => `<option value="${t}">${t}</option>`).join('');
+        modalTopicSelect.innerHTML = topics.map(t => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join('');
       }
 
       document.getElementById('chapterModal').classList.remove('hidden');
@@ -592,7 +610,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const chapterId = document.getElementById('edit-chapter-id').value;
       const title = document.getElementById('modal-chapter-title').value;
       const topic = document.getElementById('modal-chapter-topic').value;
-      const content = document.getElementById('modal-chapter-content').value;
+      const content = normalizeChapterText(document.getElementById('modal-chapter-content').value);
 
       const url = chapterId ? `/api/chapters/${chapterId}` : '/api/chapters';
       const method = chapterId ? 'PUT' : 'POST';
@@ -638,16 +656,25 @@ async function loadQuestionsForTopic(topic) {
 
     if (data.success && data.questions.length > 0) {
       tbody.innerHTML = '';
-      data.questions.forEach((q) => {
-        const optionsHtml = q.options.map((opt, idx) => `<span class="${idx === (q.answer !== undefined ? q.answer : q.correctAnswer) ? 'text-emerald-400 font-bold' : 'text-slate-300'}">${idx + 1}. ${opt}</span>`).join('<br>');
+      window.teacherQuestionsMap = {};
+
+      data.questions.forEach((q, idx) => {
+        const qKey = String(q._id || q.id || `q_${idx}`);
+        window.teacherQuestionsMap[qKey] = q;
+
+        const correctIdx = q.answer !== undefined ? q.answer : q.correctAnswer;
+        const optionsHtml = q.options.map((opt, oIdx) =>
+          `<span class="${oIdx === correctIdx ? 'text-emerald-400 font-bold' : 'text-slate-300'}">${oIdx + 1}. ${escapeHtml(opt)}</span>`
+        ).join('<br>');
+
         tbody.innerHTML += `
           <tr class="border-b border-white/5 hover:bg-white/5 transition-colors">
-            <td class="px-4 py-3 text-xs text-slate-200 font-medium max-w-xs">${q.question || q.questionText}</td>
+            <td class="px-4 py-3 text-xs text-slate-200 font-medium max-w-xs">${escapeHtml(q.question || q.questionText)}</td>
             <td class="px-4 py-3 text-xs">${optionsHtml}</td>
-            <td class="px-4 py-3 text-xs text-emerald-300 font-semibold">Option ${(q.answer !== undefined ? q.answer : q.correctAnswer) + 1}</td>
+            <td class="px-4 py-3 text-xs text-emerald-300 font-semibold">Option ${escapeHtml(String(correctIdx + 1))}</td>
             <td class="px-4 py-3 text-xs text-right space-x-2">
-              <button onclick='editQuestion(${JSON.stringify(q)})' class="px-2.5 py-1.5 rounded-lg bg-blue-500/10 text-blue-300 hover:bg-blue-500/20">Edit</button>
-              <button onclick='deleteQuestion("${q._id || q.id}")' class="px-2.5 py-1.5 rounded-lg bg-rose-500/10 text-rose-300 hover:bg-rose-500/20">Delete</button>
+              <button type="button" onclick="editQuestionByKey('${escapeHtml(qKey)}')" class="px-2.5 py-1.5 rounded-lg bg-blue-500/10 text-blue-300 hover:bg-blue-500/20">Edit</button>
+              <button type="button" onclick="deleteQuestion('${escapeHtml(q._id || q.id || '')}')" class="px-2.5 py-1.5 rounded-lg bg-rose-500/10 text-rose-300 hover:bg-rose-500/20">Delete</button>
             </td>
           </tr>
         `;
@@ -661,6 +688,11 @@ async function loadQuestionsForTopic(topic) {
   }
 }
 
+window.editQuestionByKey = function(key) {
+  const q = window.teacherQuestionsMap[key];
+  if (q) openQuestionModal(q);
+};
+
 async function openQuestionModal(question = null) {
   const modal = document.getElementById('questionModal');
   const title = document.getElementById('question-modal-title');
@@ -672,7 +704,7 @@ async function openQuestionModal(question = null) {
 
   const topicSelect = document.getElementById('modal-question-topic');
   if (topicSelect) {
-    topicSelect.innerHTML = topics.map(t => `<option value="${t}" ${t === (question?.category || currentManageTopic) ? 'selected' : ''}>${t}</option>`).join('');
+    topicSelect.innerHTML = topics.map(t => `<option value="${escapeHtml(t)}" ${t === (question?.category || currentManageTopic) ? 'selected' : ''}>${escapeHtml(t)}</option>`).join('');
   }
 
   await updateChapterDropdownForModal(topicSelect?.value, question?.chapterId);
@@ -714,7 +746,7 @@ async function updateChapterDropdownForModal(topic, selectedChapterId = '') {
     }
 
     chapterSelect.innerHTML = `<option value="">-- Select Chapter --</option>` +
-      chapters.map(c => `<option value="${c.chapterId}" ${c.chapterId === selectedChapterId ? 'selected' : ''}>${c.title}</option>`).join('');
+      chapters.map(c => `<option value="${escapeHtml(c.chapterId)}" ${c.chapterId === selectedChapterId ? 'selected' : ''}>${escapeHtml(c.title)}</option>`).join('');
 
     if (submitBtn) submitBtn.disabled = false;
   } catch (err) {
@@ -780,33 +812,33 @@ function showTeacherPodiumModal(leaderboard) {
           <!-- 2nd Place -->
           <div class="p-4 rounded-2xl bg-slate-800/60 border border-slate-700 flex flex-col items-center justify-center space-y-1 shadow-md transform -translate-y-2">
             <span class="text-3xl animate-bounce"><img src="../images/rank-2.png" alt="2nd Place" class="w-16 h-16 object-contain mb-1 animate-bounce" /></span>
-            <div class="text-[11px] font-semibold text-slate-300 truncate w-full" title="${top2.name}">${top2.name}</div>
-            <div class="text-xs font-bold text-slate-200">${top2.score} pts</div>
-            <div class="text-[10px] text-slate-400">(${top2.totalTime || 0}s)</div>
+            <div class="text-[11px] font-semibold text-slate-300 truncate w-full" title="${escapeHtml(top2.name)}">${escapeHtml(top2.name)}</div>
+            <div class="text-xs font-bold text-slate-200">${escapeHtml(String(top2.score))} pts</div>
+            <div class="text-[10px] text-slate-400">(${escapeHtml(String(top2.totalTime || 0))}s)</div>
             <div class="text-[9px] uppercase tracking-wider text-slate-400 font-bold mt-1">2nd Place</div>
           </div>
 
           <!-- 1st Place -->
           <div class="p-5 rounded-2xl bg-gradient-to-b from-amber-500/20 to-purple-600/20 border border-amber-500/40 flex flex-col items-center justify-center space-y-1.5 shadow-xl transform -translate-y-4">
             <span class="text-3xl animate-bounce"><img src="../images/rank-1.png" alt="1st Place" class="w-16 h-16 object-contain mb-1 animate-bounce" /></span>
-            <div class="text-xs font-bold text-white truncate w-full" title="${top1.name}">${top1.name}</div>
-            <div class="text-sm font-extrabold text-amber-300">${top1.score} pts</div>
-            <div class="text-[11px] text-amber-200/80">(${top1.totalTime || 0}s)</div>
+            <div class="text-xs font-bold text-white truncate w-full" title="${escapeHtml(top1.name)}">${escapeHtml(top1.name)}</div>
+            <div class="text-sm font-extrabold text-amber-300">${escapeHtml(String(top1.score))} pts</div>
+            <div class="text-[11px] text-amber-200/80">(${escapeHtml(String(top1.totalTime || 0))}s)</div>
             <div class="text-[10px] uppercase tracking-wider text-amber-400 font-bold mt-1">1st Place</div>
           </div>
 
           <!-- 3rd Place -->
           <div class="p-4 rounded-2xl bg-slate-800/60 border border-slate-700 flex flex-col items-center justify-center space-y-1 shadow-md">
             <span class="text-3xl animate-bounce"><img src="../images/rank-3.png" alt="3rd Place" class="w-16 h-16 object-contain mb-1 animate-bounce" /></span>
-            <div class="text-[11px] font-semibold text-slate-300 truncate w-full" title="${top3.name}">${top3.name}</div>
-            <div class="text-xs font-bold text-slate-200">${top3.score} pts</div>
-            <div class="text-[10px] text-slate-400">(${top3.totalTime || 0}s)</div>
+            <div class="text-[11px] font-semibold text-slate-300 truncate w-full" title="${escapeHtml(top3.name)}">${escapeHtml(top3.name)}</div>
+            <div class="text-xs font-bold text-slate-200">${escapeHtml(String(top3.score))} pts</div>
+            <div class="text-[10px] text-slate-400">(${escapeHtml(String(top3.totalTime || 0))}s)</div>
             <div class="text-[9px] uppercase tracking-wider text-amber-600 font-bold mt-1">3rd Place</div>
           </div>
 
         </div>
 
-        <button onclick="document.getElementById('podium-celebration-modal').remove()" class="w-full py-3 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold shadow-lg shadow-purple-600/30 transition-all">
+        <button type="button" onclick="document.getElementById('podium-celebration-modal').remove()" class="w-full py-3 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold shadow-lg shadow-purple-600/30 transition-all">
           Close Podium & View Full Leaderboard
         </button>
 
@@ -833,18 +865,24 @@ async function loadChapters() {
 
     if (data.success && data.chapters.length > 0) {
       const myChapters = data.chapters.filter(c => allowedTopics.includes(c.topic));
+      window.teacherChaptersMap = {};
 
       if (myChapters.length > 0) {
         tbody.innerHTML = '';
-        myChapters.forEach(c => {
+        myChapters.forEach((c, idx) => {
+          const key = String(c.chapterId || c._id || `ch_${idx}`);
+          window.teacherChaptersMap[key] = c;
+
+          const cleanContent = normalizeChapterText(c.content);
+
           tbody.innerHTML += `
             <tr class="border-b border-white/5 hover:bg-white/5 transition-colors">
-              <td class="px-4 py-3 text-xs text-purple-300 font-semibold">${c.topic}</td>
-              <td class="px-4 py-3 text-xs text-slate-200 font-medium">${c.title}</td>
-              <td class="px-4 py-3 text-xs text-slate-400 truncate max-w-xs">${c.content}</td>
+              <td class="px-4 py-3 text-xs text-purple-300 font-semibold">${escapeHtml(c.topic)}</td>
+              <td class="px-4 py-3 text-xs text-slate-200 font-medium">${escapeHtml(c.title)}</td>
+              <td class="px-4 py-3 text-xs text-slate-400 truncate max-w-xs">${escapeHtml(cleanContent)}</td>
               <td class="px-4 py-3 text-xs text-right space-x-2">
-                <button onclick='editChapter(${JSON.stringify(c)})' class="px-2.5 py-1.5 rounded-lg bg-blue-500/10 text-blue-300 hover:bg-blue-500/20">Edit</button>
-                <button onclick='deleteChapter("${c.chapterId}")' class="px-2.5 py-1.5 rounded-lg bg-rose-500/10 text-rose-300 hover:bg-rose-500/20">Delete</button>
+                <button type="button" onclick="editChapterByKey('${escapeHtml(key)}')" class="px-2.5 py-1.5 rounded-lg bg-blue-500/10 text-blue-300 hover:bg-blue-500/20">Edit</button>
+                <button type="button" onclick="deleteChapter('${escapeHtml(c.chapterId || c._id || '')}')" class="px-2.5 py-1.5 rounded-lg bg-rose-500/10 text-rose-300 hover:bg-rose-500/20">Delete</button>
               </td>
             </tr>
           `;
@@ -877,7 +915,7 @@ async function updateChapterDropdownForSession(topic) {
 
     if (matchingChapters.length > 0) {
       chapterSelect.innerHTML = matchingChapters
-        .map(c => `<option value="${c.chapterId}">${c.title}</option>`)
+        .map(c => `<option value="${escapeHtml(c.chapterId)}">${escapeHtml(c.title)}</option>`)
         .join('');
     } else {
       chapterSelect.innerHTML = `<option value="">No chapters available for this topic</option>`;
@@ -890,17 +928,24 @@ async function updateChapterDropdownForSession(topic) {
   }
 }
 
+window.editChapterByKey = function(key) {
+  const chapter = window.teacherChaptersMap[key];
+  if (chapter) {
+    window.editChapter(chapter);
+  }
+};
+
 window.editChapter = function(chapter) {
-  document.getElementById('edit-chapter-id').value = chapter.chapterId || chapter._id;
-  document.getElementById('modal-chapter-title').value = chapter.title;
-  document.getElementById('modal-chapter-content').value = chapter.content;
+  document.getElementById('edit-chapter-id').value = chapter.chapterId || chapter._id || '';
+  document.getElementById('modal-chapter-title').value = chapter.title || '';
+  document.getElementById('modal-chapter-content').value = normalizeChapterText(chapter.content);
 
   const currentUser = JSON.parse(localStorage.getItem('currentUser') || '{}');
   const topics = currentUser.assignedTopics && currentUser.assignedTopics.length > 0 ? currentUser.assignedTopics : ['default'];
 
   const modalTopicSelect = document.getElementById('modal-chapter-topic');
   if (modalTopicSelect) {
-    modalTopicSelect.innerHTML = topics.map(t => `<option value="${t}" ${t === chapter.topic ? 'selected' : ''}>${t}</option>`).join('');
+    modalTopicSelect.innerHTML = topics.map(t => `<option value="${escapeHtml(t)}" ${t === chapter.topic ? 'selected' : ''}>${escapeHtml(t)}</option>`).join('');
   }
 
   const titleEl = document.getElementById('chapter-modal-title');
@@ -923,3 +968,4 @@ window.deleteChapter = async function(chapterId) {
     alert('Error deleting chapter');
   }
 };
+
