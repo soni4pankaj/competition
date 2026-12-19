@@ -96,55 +96,38 @@ async function refreshTeacherProfile() {
   if (!currentUser.username) return;
 
   try {
-    let freshUser = null;
-
     const meRes = await fetch('/api/current-user');
-    if (meRes.ok) {
-      const meData = await meRes.json();
-      if (meData.success && meData.user) {
-        freshUser = meData.user;
-      }
+    if (!meRes.ok) return;
+
+    const meData = await meRes.json();
+    if (!meData.success || !meData.user) return;
+
+    const freshUser = meData.user;
+    currentUser.role = freshUser.role || currentUser.role || 'teacher';
+    currentUser.assignedTopics = freshUser.assignedTopics || currentUser.assignedTopics || ['default'];
+    currentUser.teacherPermission = normalizeTeacherPermission(
+      freshUser.teacherPermission ?? currentUser.teacherPermission
+    );
+    localStorage.setItem('currentUser', JSON.stringify(currentUser));
+    updateTeacherPermissionBadge(currentUser);
+
+    if (typeof initTeacherDashboard === 'function') {
+      initTeacherDashboard(currentUser);
     }
 
-    if (!freshUser || freshUser.teacherPermission === undefined) {
-      const res = await fetch('/api/admin/users');
-      if (res.ok) {
-        const data = await res.json();
-        if (data.success) {
-          const match = data.users.find(u => u.username === currentUser.username);
-          if (match) {
-            freshUser = { ...freshUser, ...match };
-          }
-        }
-      }
+    const manageTopicSelect = document.getElementById('teacher-manage-topic-select');
+    const tbody = document.getElementById('teacher-questions-table-body');
+    if (manageTopicSelect && manageTopicSelect.value && tbody && !tbody.textContent.includes('Select a topic')) {
+      loadQuestionsForTopic(manageTopicSelect.value);
     }
 
-    if (freshUser) {
-      currentUser.role = freshUser.role || currentUser.role || 'teacher';
-      currentUser.assignedTopics = freshUser.assignedTopics || currentUser.assignedTopics || ['default'];
-      currentUser.teacherPermission = normalizeTeacherPermission(
-        freshUser.teacherPermission ?? currentUser.teacherPermission
-      );
-      localStorage.setItem('currentUser', JSON.stringify(currentUser));
-      updateTeacherPermissionBadge(currentUser);
-
-      if (typeof initTeacherDashboard === 'function') {
-        initTeacherDashboard(currentUser);
-      }
-
-      const manageTopicSelect = document.getElementById('teacher-manage-topic-select');
-      const tbody = document.getElementById('teacher-questions-table-body');
-      if (manageTopicSelect && manageTopicSelect.value && tbody && !tbody.textContent.includes('Select a topic')) {
-        loadQuestionsForTopic(manageTopicSelect.value);
-      }
-
-      const chaptersTopicSelect = document.getElementById('chapters-manage-topic-select');
-      loadChapters(chaptersTopicSelect ? chaptersTopicSelect.value : '');
-    }
+    const chaptersTopicSelect = document.getElementById('chapters-manage-topic-select');
+    loadChapters(chaptersTopicSelect ? chaptersTopicSelect.value : '');
   } catch (err) {
     console.error('Failed to refresh teacher profile:', err);
   }
 }
+
 
 function showRoomWarning(msg, anchorBtn = null) {
   const lobbyCard = document.getElementById('teacher-lobby-card');

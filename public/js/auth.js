@@ -82,11 +82,17 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // Logout Handler
-  const logoutBtn = document.getElementById('logout-btn');
-  if (logoutBtn) {
-    logoutBtn.addEventListener('click', () => {
-      localStorage.removeItem('currentUser');
-      window.location.reload();
-    });
-  }
+	const logoutBtn = document.getElementById('logout-btn');
+	if (logoutBtn) {
+	  logoutBtn.addEventListener('click', async () => {
+		try {
+		  await fetch('/api/logout', { method: 'POST' });
+		} catch (err) {
+		  console.error('Logout request failed:', err);
+		} finally {
+		  localStorage.removeItem('currentUser');
+		  window.location.reload();
+		}
+	  });
+	}
 });

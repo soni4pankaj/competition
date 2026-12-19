@@ -329,6 +329,40 @@ function requireTeacherAuth(req, res, next) {
   return res.redirect('/login');
 }
 
+function requireAuth(req, res, next) {
+  if (req.session && req.session.user) {
+    return next();
+  }
+  return res.status(401).json({ success: false, message: 'Not authenticated' });
+}
+
+function requireAdmin(req, res, next) {
+  if (!req.session || !req.session.user) {
+    return res.status(401).json({ success: false, message: 'Not authenticated' });
+  }
+  if (req.session.user.role !== 'admin') {
+    return res.status(403).json({ success: false, message: 'Admin access required' });
+  }
+  return next();
+}
+
+function requireTeacherPermission(requiredLevel) {
+  return (req, res, next) => {
+    if (!req.session || !req.session.user) {
+      return res.status(401).json({ success: false, message: 'Not authenticated' });
+    }
+    if (!hasTeacherPermission(req, requiredLevel)) {
+      return res.status(403).json({
+        success: false,
+        message: `Insufficient permission (${requiredLevel} required)`
+      });
+    }
+    return next();
+  };
+}
+
+
+
 // --- REST API ENDPOINTS ---
 
 // Public Pages
@@ -638,6 +672,26 @@ app.post('/api/login', async (req, res) => {
     res.status(500).json({ success: false, message: 'Server error' });
   }
 });
+
+//Logout handler
+
+app.post('/api/logout', (req, res) => {
+  if (!req.session) {
+    res.clearCookie('connect.sid');
+    return res.json({ success: true });
+  }
+
+  req.session.destroy((err) => {
+    if (err) {
+      console.error('Logout session destroy error:', err);
+      return res.status(500).json({ success: false, message: 'Failed to log out.' });
+    }
+    res.clearCookie('connect.sid');
+    return res.json({ success: true });
+  });
+});
+
+
 
 // Admin User Management API Routes
 app.get('/api/admin/users', async (req, res) => {
