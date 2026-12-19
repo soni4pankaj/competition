@@ -36,11 +36,15 @@ document.addEventListener('DOMContentLoaded', () => {
       .replace(/"/g, '&quot;');
   }
 
-  function getSelectedParticipantsParam() {
-    if (!participantSelect) return 'all';
-    const selected = Array.from(participantSelect.selectedOptions)
+  function getSelectedParticipants() {
+    if (!participantSelect) return [];
+    return Array.from(participantSelect.selectedOptions)
       .map(o => o.value)
       .filter(Boolean);
+  }
+
+  function getSelectedParticipantsParam() {
+    const selected = getSelectedParticipants();
     if (selected.length === 0 || selected.includes('__ALL__')) {
       return 'all';
     }
@@ -61,6 +65,11 @@ document.addEventListener('DOMContentLoaded', () => {
     return `/api/reports/participant-chapter-progress?${params.toString()}`;
   }
 
+  function clearProgressCards(message = '') {
+    if (resultsContainer) resultsContainer.innerHTML = '';
+    if (message && statusEl) statusEl.textContent = message;
+  }
+
   async function populateFilterOptions() {
     if (statusEl) statusEl.textContent = 'Loading participants and chapters...';
 
@@ -75,14 +84,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
       const previouslySelected = participantSelect
         ? Array.from(participantSelect.selectedOptions).map(o => o.value)
-        : ['__ALL__'];
+        : [];
       const previousChapter = chapterSelect ? chapterSelect.value : 'all';
 
       const reports = Array.isArray(reportData.reports) ? reportData.reports : [];
 
       if (participantSelect) {
         if (reports.length === 0) {
-          participantSelect.innerHTML = `<option value="__ALL__" selected>All Participants (None registered yet)</option>`;
+          participantSelect.innerHTML = `<option value="__ALL__">All Participants (None registered yet)</option>`;
         } else {
           const opts = [`<option value="__ALL__">All Participants (${reports.length})</option>`];
           for (const r of reports) {
@@ -93,15 +102,15 @@ document.addEventListener('DOMContentLoaded', () => {
           }
           participantSelect.innerHTML = opts.join('');
 
-          const validPrev = previouslySelected.filter(v =>
-            Array.from(participantSelect.options).some(o => o.value === v)
-          );
-          if (validPrev.length > 0) {
+          // Preserve only previously valid selections; do not auto-select by default
+          if (previouslySelected.length > 0) {
             Array.from(participantSelect.options).forEach(opt => {
-              opt.selected = validPrev.includes(opt.value);
+              opt.selected = previouslySelected.includes(opt.value);
             });
           } else {
-            participantSelect.options[0].selected = true;
+            Array.from(participantSelect.options).forEach(opt => {
+              opt.selected = false;
+            });
           }
         }
       }
@@ -146,7 +155,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       if (statusEl) {
         statusEl.textContent = reports.length > 0
-          ? `Loaded ${reports.length} participant(s). Select one, multiple, or All Participants and click Generate Cards.`
+          ? `Loaded ${reports.length} participant(s). Select participant(s) (or Reset to All) and click Generate Cards.`
           : 'No participants found in database yet.';
       }
     } catch (err) {
@@ -219,6 +228,12 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   async function runReport() {
+    const selected = getSelectedParticipants();
+    if (selected.length === 0) {
+      clearProgressCards('Please select at least one participant (or click "Reset to All"), then click Generate Cards.');
+      return;
+    }
+
     if (statusEl) statusEl.textContent = 'Generating participant chapter progress cards...';
     try {
       const res = await fetch(buildReportUrl('json'));
@@ -242,6 +257,7 @@ document.addEventListener('DOMContentLoaded', () => {
       Array.from(participantSelect.options).forEach(opt => {
         opt.selected = opt.value === '__ALL__';
       });
+      clearProgressCards('All Participants selected. Click Generate Cards to display progress cards.');
     });
   }
 
@@ -259,8 +275,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
   window.refreshProgressReportFilters = async function () {
     await populateFilterOptions();
-    await runReport();
+    clearProgressCards('Filters refreshed. Select participant(s) and click Generate Cards.');
   };
 
-  populateFilterOptions().then(runReport);
+  // Populate filters only; do not render cards by default
+  clearProgressCards('');
+  populateFilterOptions();
 });

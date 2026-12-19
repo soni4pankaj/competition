@@ -268,6 +268,20 @@ select {
   font-family: inherit;
 }
 
+select option,
+select optgroup {
+  background-color: #0f172a; /* slate-900 */
+  color: #f1f5f9;            /* slate-100 */
+}
+
+select option:checked,
+select option:hover {
+  background-color: #312e81; /* indigo-900 */
+  color: #ffffff;
+}
+
+
+
 button {
   cursor: pointer;
 }

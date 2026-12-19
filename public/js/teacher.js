@@ -3,6 +3,41 @@
 window.teacherChaptersMap = window.teacherChaptersMap || {};
 window.teacherQuestionsMap = window.teacherQuestionsMap || {};
 
+const VALID_TEACHER_PERMISSIONS = ['nil', 'edit', 'delete', 'all'];
+
+function normalizeTeacherPermission(perm) {
+  const val = String(perm || 'nil').trim().toLowerCase();
+  return VALID_TEACHER_PERMISSIONS.includes(val) ? val : 'nil';
+}
+
+function getTeacherPermissionFlags(user = null) {
+  const storedUser = user || JSON.parse(localStorage.getItem('currentUser') || '{}');
+  const role = String(storedUser.role || 'teacher').trim().toLowerCase();
+
+  if (role === 'admin') {
+    return { perm: 'all', canEdit: true, canDelete: true };
+  }
+
+  const perm = normalizeTeacherPermission(storedUser.teacherPermission);
+  return {
+    perm,
+    canEdit: perm === 'edit' || perm === 'all',
+    canDelete: perm === 'delete' || perm === 'all'
+  };
+}
+
+function updateTeacherPermissionBadge(user = null) {
+  const badge = document.getElementById('teacher-permission-badge');
+  if (!badge) return;
+
+  const storedUser = user || JSON.parse(localStorage.getItem('currentUser') || '{}');
+  const role = String(storedUser.role || 'teacher').trim().toLowerCase();
+  const { perm } = getTeacherPermissionFlags(storedUser);
+
+  const label = role === 'admin' ? 'ADMIN' : perm.toUpperCase();
+  badge.textContent = `Perm: ${label}`;
+}
+
 function normalizeChapterText(rawText) {
   return String(rawText || '')
     .replace(/\r\n/g, '\n')
@@ -24,8 +59,19 @@ async function loadTeacherData() {
     const data = await response.json();
 
     if (data.success && data.user) {
-      const assignedTopics = data.user.assignedTopics || ['default'];
+      const existing = JSON.parse(localStorage.getItem('currentUser') || '{}');
+      const mergedUser = {
+        ...existing,
+        ...data.user,
+        assignedTopics: data.user.assignedTopics || existing.assignedTopics || ['default'],
+        teacherPermission: normalizeTeacherPermission(
+          data.user.teacherPermission ?? existing.teacherPermission
+        )
+      };
+      localStorage.setItem('currentUser', JSON.stringify(mergedUser));
+      updateTeacherPermissionBadge(mergedUser);
 
+      const assignedTopics = mergedUser.assignedTopics;
       const topicSelect = document.getElementById('topicSelect');
       if (topicSelect) {
         topicSelect.innerHTML = '';
@@ -44,24 +90,56 @@ async function loadTeacherData() {
 
 document.addEventListener('DOMContentLoaded', loadTeacherData);
 
-// Fetch latest user details from backend to ensure assigned topics are always up to date
+// Fetch latest user details from backend to ensure assigned topics & permission are up to date
 async function refreshTeacherProfile() {
   const currentUser = JSON.parse(localStorage.getItem('currentUser') || '{}');
   if (!currentUser.username) return;
 
   try {
-    const res = await fetch('/api/admin/users');
-    const data = await res.json();
-    if (data.success) {
-      const freshUser = data.users.find(u => u.username === currentUser.username);
-      if (freshUser) {
-        currentUser.assignedTopics = freshUser.assignedTopics || ['default'];
-        localStorage.setItem('currentUser', JSON.stringify(currentUser));
+    let freshUser = null;
 
-        if (typeof initTeacherDashboard === 'function') {
-          initTeacherDashboard(currentUser);
+    const meRes = await fetch('/api/current-user');
+    if (meRes.ok) {
+      const meData = await meRes.json();
+      if (meData.success && meData.user) {
+        freshUser = meData.user;
+      }
+    }
+
+    if (!freshUser || freshUser.teacherPermission === undefined) {
+      const res = await fetch('/api/admin/users');
+      if (res.ok) {
+        const data = await res.json();
+        if (data.success) {
+          const match = data.users.find(u => u.username === currentUser.username);
+          if (match) {
+            freshUser = { ...freshUser, ...match };
+          }
         }
       }
+    }
+
+    if (freshUser) {
+      currentUser.role = freshUser.role || currentUser.role || 'teacher';
+      currentUser.assignedTopics = freshUser.assignedTopics || currentUser.assignedTopics || ['default'];
+      currentUser.teacherPermission = normalizeTeacherPermission(
+        freshUser.teacherPermission ?? currentUser.teacherPermission
+      );
+      localStorage.setItem('currentUser', JSON.stringify(currentUser));
+      updateTeacherPermissionBadge(currentUser);
+
+      if (typeof initTeacherDashboard === 'function') {
+        initTeacherDashboard(currentUser);
+      }
+
+      const manageTopicSelect = document.getElementById('teacher-manage-topic-select');
+      const tbody = document.getElementById('teacher-questions-table-body');
+      if (manageTopicSelect && manageTopicSelect.value && tbody && !tbody.textContent.includes('Select a topic')) {
+        loadQuestionsForTopic(manageTopicSelect.value);
+      }
+
+      const chaptersTopicSelect = document.getElementById('chapters-manage-topic-select');
+      loadChapters(chaptersTopicSelect ? chaptersTopicSelect.value : '');
     }
   } catch (err) {
     console.error('Failed to refresh teacher profile:', err);
@@ -170,8 +248,8 @@ function syncExcelUploadState() {
 // Global Teacher Dashboard Initialization (Restricted to assigned topics only)
 window.initTeacherDashboard = function(user) {
   const topics = user && user.assignedTopics && user.assignedTopics.length > 0 ? user.assignedTopics : ['default'];
+  updateTeacherPermissionBadge(user);
 
-  // 1. Populate Quiz Room Topic Select
   const topicSelect = document.getElementById('teacher-topic-select');
   if (topicSelect) {
     topicSelect.innerHTML = '';
@@ -180,7 +258,6 @@ window.initTeacherDashboard = function(user) {
     });
   }
 
-  // 2. Populate Question Manager Topic Select
   const manageTopicSelect = document.getElementById('teacher-manage-topic-select');
   if (manageTopicSelect) {
     manageTopicSelect.innerHTML = '';
@@ -189,7 +266,19 @@ window.initTeacherDashboard = function(user) {
     });
   }
 
-  // 3. Populate Gated Excel Upload Topic Select
+  const chaptersTopicSelect = document.getElementById('chapters-manage-topic-select');
+  if (chaptersTopicSelect) {
+    const prevChapterTopic = chaptersTopicSelect.value;
+    chaptersTopicSelect.innerHTML = '<option value="">-- Select Topic --</option>' +
+      topics.map(t => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join('');
+
+    const initialTopic = (prevChapterTopic && topics.includes(prevChapterTopic))
+      ? prevChapterTopic
+      : (topics[0] || '');
+    chaptersTopicSelect.value = initialTopic;
+    loadChapters(initialTopic);
+  }
+
   const excelTopicSelect = document.getElementById('excel-topic-select');
   if (excelTopicSelect) {
     const previousExcelTopic = excelTopicSelect.value;
@@ -205,16 +294,19 @@ window.initTeacherDashboard = function(user) {
     }
   }
 
-  // 4. Update the chapter modal topic selector if present
   const modalChapterTopic = document.getElementById('modal-chapter-topic');
   if (modalChapterTopic) {
     modalChapterTopic.innerHTML = topics.map(t => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join('');
   }
 
-  // 5. Restrict question modal topic dropdown as well
   const modalQuestionTopic = document.getElementById('modal-question-topic');
   if (modalQuestionTopic) {
     modalQuestionTopic.innerHTML = topics.map(t => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join('');
+  }
+
+  // Sync Topic & Multi-Chapter PDF Report dropdown (public/js/topic-report.js)
+  if (typeof window.syncReportTopics === 'function') {
+    window.syncReportTopics(topics);
   }
 
   const modeSelect = document.getElementById('teacher-mode-select');
@@ -225,6 +317,13 @@ window.initTeacherDashboard = function(user) {
 
 document.addEventListener('DOMContentLoaded', () => {
   refreshTeacherProfile();
+
+  const chaptersTopicSelect = document.getElementById('chapters-manage-topic-select');
+  if (chaptersTopicSelect) {
+    chaptersTopicSelect.addEventListener('change', (e) => {
+      loadChapters(e.target.value);
+    });
+  }
 
   const createRoomBtn = document.getElementById('create-room-btn');
   if (createRoomBtn) {
@@ -296,7 +395,6 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // Question Manager Controls Binding
   const showQuestionsBtn = document.getElementById('teacher-show-questions-btn');
   if (showQuestionsBtn) {
     showQuestionsBtn.onclick = async () => {
@@ -313,7 +411,6 @@ document.addEventListener('DOMContentLoaded', () => {
     };
   }
 
-  // Gated Excel Bulk Upload Event Bindings (Topic + Chapter required)
   const excelTopicSelect = document.getElementById('excel-topic-select');
   const excelChapterSelect = document.getElementById('excel-chapter-select');
   const excelFileInput = document.getElementById('excel-file-input');
@@ -400,7 +497,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
   syncExcelUploadState();
 
-  // Socket listeners for teacher room & lobby updates
   setTimeout(() => {
     if (typeof socket !== 'undefined') {
       socket.on('room_blocked', ({ message }) => {
@@ -505,12 +601,18 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // Handle Question Form Submit (Add or Update)
   const questionForm = document.getElementById('questionForm');
   if (questionForm) {
     questionForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       const id = document.getElementById('edit-question-id').value;
+      const { canEdit } = getTeacherPermissionFlags();
+
+      if (id && !canEdit) {
+        alert('You do not have Edit permission to update questions.');
+        return;
+      }
+
       const topicSelect = document.getElementById('modal-question-topic');
       const topic = topicSelect ? topicSelect.value : (document.getElementById('teacher-manage-topic-select')?.value || 'default');
       const chapterSelect = document.getElementById('modal-question-chapter');
@@ -555,7 +657,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  loadChapters();
+  loadChapters(chaptersTopicSelect ? chaptersTopicSelect.value : '');
 
   const modeSelect = document.getElementById('teacher-mode-select');
   const chapterContainer = document.getElementById('chapter-select-container');
@@ -594,9 +696,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
       const currentUser = JSON.parse(localStorage.getItem('currentUser') || '{}');
       const topics = currentUser.assignedTopics || ['default'];
+      const preferredTopic = document.getElementById('chapters-manage-topic-select')?.value || topics[0];
       const modalTopicSelect = document.getElementById('modal-chapter-topic');
       if (modalTopicSelect) {
-        modalTopicSelect.innerHTML = topics.map(t => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join('');
+        modalTopicSelect.innerHTML = topics
+          .map(t => `<option value="${escapeHtml(t)}" ${t === preferredTopic ? 'selected' : ''}>${escapeHtml(t)}</option>`)
+          .join('');
       }
 
       document.getElementById('chapterModal').classList.remove('hidden');
@@ -608,6 +713,13 @@ document.addEventListener('DOMContentLoaded', () => {
     chapterForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       const chapterId = document.getElementById('edit-chapter-id').value;
+      const { canEdit } = getTeacherPermissionFlags();
+
+      if (chapterId && !canEdit) {
+        alert('You do not have Edit permission to update chapters.');
+        return;
+      }
+
       const title = document.getElementById('modal-chapter-title').value;
       const topic = document.getElementById('modal-chapter-topic').value;
       const content = normalizeChapterText(document.getElementById('modal-chapter-content').value);
@@ -625,7 +737,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
         if (data.success) {
           document.getElementById('chapterModal').classList.add('hidden');
-          loadChapters();
+
+          const mgrSelect = document.getElementById('chapters-manage-topic-select');
+          if (mgrSelect) {
+            mgrSelect.value = topic;
+          }
+          loadChapters(topic);
 
           const currentExcelTopic = document.getElementById('excel-topic-select')?.value;
           if (currentExcelTopic && currentExcelTopic === topic) {
@@ -650,6 +767,8 @@ async function loadQuestionsForTopic(topic) {
   if (!tbody) return;
   tbody.innerHTML = `<tr><td colspan="4" class="px-4 py-6 text-center text-xs text-slate-400">Loading questions...</td></tr>`;
 
+  const { canEdit, canDelete } = getTeacherPermissionFlags();
+
   try {
     const res = await fetch(`/api/topics/${encodeURIComponent(topic)}/questions`);
     const data = await res.json();
@@ -667,15 +786,27 @@ async function loadQuestionsForTopic(topic) {
           `<span class="${oIdx === correctIdx ? 'text-emerald-400 font-bold' : 'text-slate-300'}">${oIdx + 1}. ${escapeHtml(opt)}</span>`
         ).join('<br>');
 
+        const actionButtons = [];
+        if (canEdit) {
+          actionButtons.push(
+            `<button type="button" onclick="editQuestionByKey('${escapeHtml(qKey)}')" class="px-2.5 py-1.5 rounded-lg bg-blue-500/10 text-blue-300 hover:bg-blue-500/20">Edit</button>`
+          );
+        }
+        if (canDelete) {
+          actionButtons.push(
+            `<button type="button" onclick="deleteQuestion('${escapeHtml(q._id || q.id || '')}')" class="px-2.5 py-1.5 rounded-lg bg-rose-500/10 text-rose-300 hover:bg-rose-500/20">Delete</button>`
+          );
+        }
+        const actionsHtml = actionButtons.length > 0
+          ? actionButtons.join(' ')
+          : `<span class="text-[11px] text-slate-500">View only</span>`;
+
         tbody.innerHTML += `
           <tr class="border-b border-white/5 hover:bg-white/5 transition-colors">
             <td class="px-4 py-3 text-xs text-slate-200 font-medium max-w-xs">${escapeHtml(q.question || q.questionText)}</td>
             <td class="px-4 py-3 text-xs">${optionsHtml}</td>
             <td class="px-4 py-3 text-xs text-emerald-300 font-semibold">Option ${escapeHtml(String(correctIdx + 1))}</td>
-            <td class="px-4 py-3 text-xs text-right space-x-2">
-              <button type="button" onclick="editQuestionByKey('${escapeHtml(qKey)}')" class="px-2.5 py-1.5 rounded-lg bg-blue-500/10 text-blue-300 hover:bg-blue-500/20">Edit</button>
-              <button type="button" onclick="deleteQuestion('${escapeHtml(q._id || q.id || '')}')" class="px-2.5 py-1.5 rounded-lg bg-rose-500/10 text-rose-300 hover:bg-rose-500/20">Delete</button>
-            </td>
+            <td class="px-4 py-3 text-xs text-right space-x-2">${actionsHtml}</td>
           </tr>
         `;
       });
@@ -689,6 +820,11 @@ async function loadQuestionsForTopic(topic) {
 }
 
 window.editQuestionByKey = function(key) {
+  const { canEdit } = getTeacherPermissionFlags();
+  if (!canEdit) {
+    alert('You do not have Edit permission for questions.');
+    return;
+  }
   const q = window.teacherQuestionsMap[key];
   if (q) openQuestionModal(q);
 };
@@ -760,10 +896,20 @@ function closeQuestionModal() {
 }
 
 window.editQuestion = function(q) {
+  const { canEdit } = getTeacherPermissionFlags();
+  if (!canEdit) {
+    alert('You do not have Edit permission for questions.');
+    return;
+  }
   openQuestionModal(q);
 };
 
 window.deleteQuestion = async function(id) {
+  const { canDelete } = getTeacherPermissionFlags();
+  if (!canDelete) {
+    alert('You do not have Delete permission for questions.');
+    return;
+  }
   if (!confirm('Are you sure you want to delete this question?')) return;
   try {
     const res = await fetch(`/api/questions/${id}`, { method: 'DELETE' });
@@ -849,53 +995,108 @@ function showTeacherPodiumModal(leaderboard) {
   document.body.insertAdjacentHTML('beforeend', modalHtml);
 }
 
-
 // --- Chapter Management Logic ---
 
-async function loadChapters() {
+window.closeChapterViewModal = function() {
+  const modal = document.getElementById('chapterViewModal');
+  if (modal) modal.classList.add('hidden');
+};
+
+window.viewChapterByKey = function(key) {
+  const chapter = window.teacherChaptersMap[key];
+  if (!chapter) return;
+
+  const topicEl = document.getElementById('view-chapter-topic');
+  const titleEl = document.getElementById('view-chapter-title');
+  const contentEl = document.getElementById('view-chapter-content');
+  const modal = document.getElementById('chapterViewModal');
+
+  if (topicEl) topicEl.textContent = chapter.topic || '';
+  if (titleEl) titleEl.textContent = chapter.title || chapter.chapterId || 'Chapter';
+  if (contentEl) contentEl.textContent = normalizeChapterText(chapter.content) || 'No content available.';
+  if (modal) modal.classList.remove('hidden');
+};
+
+async function loadChapters(selectedTopic = '') {
   const tbody = document.getElementById('chapters-table-body');
+  const countEl = document.getElementById('chapters-manager-count');
+  const topicSelect = document.getElementById('chapters-manage-topic-select');
   if (!tbody) return;
 
+  const currentUser = JSON.parse(localStorage.getItem('currentUser') || '{}');
+  const allowedTopics = currentUser.assignedTopics && currentUser.assignedTopics.length > 0
+    ? currentUser.assignedTopics
+    : ['default'];
+
+  const activeTopic = selectedTopic || (topicSelect ? topicSelect.value : '');
+  if (!activeTopic) {
+    if (countEl) countEl.textContent = '0 chapters';
+    tbody.innerHTML = `<tr><td colspan="3" class="px-4 py-6 text-center text-xs text-slate-500">Select a topic above to view its chapters.</td></tr>`;
+    return;
+  }
+
+  if (!allowedTopics.includes(activeTopic)) {
+    if (countEl) countEl.textContent = '0 chapters';
+    tbody.innerHTML = `<tr><td colspan="3" class="px-4 py-6 text-center text-xs text-rose-400">You do not have access to this topic.</td></tr>`;
+    return;
+  }
+
+  const { canEdit, canDelete } = getTeacherPermissionFlags(currentUser);
+  tbody.innerHTML = `<tr><td colspan="3" class="px-4 py-6 text-center text-xs text-slate-400">Loading chapters...</td></tr>`;
+
   try {
-    const res = await fetch('/api/chapters');
+    const res = await fetch(`/api/chapters?topic=${encodeURIComponent(activeTopic)}`);
     const data = await res.json();
 
-    const currentUser = JSON.parse(localStorage.getItem('currentUser') || '{}');
-    const allowedTopics = currentUser.assignedTopics || ['default'];
+    const matchingChapters = (data.success && Array.isArray(data.chapters))
+      ? data.chapters.filter(c => c.topic === activeTopic)
+      : [];
 
-    if (data.success && data.chapters.length > 0) {
-      const myChapters = data.chapters.filter(c => allowedTopics.includes(c.topic));
-      window.teacherChaptersMap = {};
-
-      if (myChapters.length > 0) {
-        tbody.innerHTML = '';
-        myChapters.forEach((c, idx) => {
-          const key = String(c.chapterId || c._id || `ch_${idx}`);
-          window.teacherChaptersMap[key] = c;
-
-          const cleanContent = normalizeChapterText(c.content);
-
-          tbody.innerHTML += `
-            <tr class="border-b border-white/5 hover:bg-white/5 transition-colors">
-              <td class="px-4 py-3 text-xs text-purple-300 font-semibold">${escapeHtml(c.topic)}</td>
-              <td class="px-4 py-3 text-xs text-slate-200 font-medium">${escapeHtml(c.title)}</td>
-              <td class="px-4 py-3 text-xs text-slate-400 truncate max-w-xs">${escapeHtml(cleanContent)}</td>
-              <td class="px-4 py-3 text-xs text-right space-x-2">
-                <button type="button" onclick="editChapterByKey('${escapeHtml(key)}')" class="px-2.5 py-1.5 rounded-lg bg-blue-500/10 text-blue-300 hover:bg-blue-500/20">Edit</button>
-                <button type="button" onclick="deleteChapter('${escapeHtml(c.chapterId || c._id || '')}')" class="px-2.5 py-1.5 rounded-lg bg-rose-500/10 text-rose-300 hover:bg-rose-500/20">Delete</button>
-              </td>
-            </tr>
-          `;
-        });
-      } else {
-        tbody.innerHTML = `<tr><td colspan="4" class="px-4 py-6 text-center text-xs text-slate-500">No chapters found for your assigned topics.</td></tr>`;
-      }
-      if (typeof window.renderProjectIcons === 'function') window.renderProjectIcons();
-    } else {
-      tbody.innerHTML = `<tr><td colspan="4" class="px-4 py-6 text-center text-xs text-slate-500">No chapters found.</td></tr>`;
+    if (countEl) {
+      countEl.textContent = `${matchingChapters.length} ${matchingChapters.length === 1 ? 'chapter' : 'chapters'}`;
     }
+
+    window.teacherChaptersMap = {};
+
+    if (matchingChapters.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="3" class="px-4 py-6 text-center text-xs text-slate-500">No chapters found for "${escapeHtml(activeTopic)}".</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = '';
+    matchingChapters.forEach((c, idx) => {
+      const key = String(c.chapterId || c._id || `ch_${idx}`);
+      window.teacherChaptersMap[key] = c;
+
+      const cleanContent = normalizeChapterText(c.content).replace(/\s+/g, ' ').trim();
+      const actionButtons = [
+        `<button type="button" onclick="viewChapterByKey('${escapeHtml(key)}')" class="px-2.5 py-1.5 rounded-lg bg-purple-500/15 text-purple-200 hover:bg-purple-500/25">View</button>`
+      ];
+
+      if (canEdit) {
+        actionButtons.push(
+          `<button type="button" onclick="editChapterByKey('${escapeHtml(key)}')" class="px-2.5 py-1.5 rounded-lg bg-blue-500/10 text-blue-300 hover:bg-blue-500/20">Edit</button>`
+        );
+      }
+      if (canDelete) {
+        actionButtons.push(
+          `<button type="button" onclick="deleteChapter('${escapeHtml(c.chapterId || c._id || '')}')" class="px-2.5 py-1.5 rounded-lg bg-rose-500/10 text-rose-300 hover:bg-rose-500/20">Delete</button>`
+        );
+      }
+
+      tbody.innerHTML += `
+        <tr class="border-b border-white/5 hover:bg-white/5 transition-colors">
+          <td class="px-4 py-3 text-xs text-slate-200 font-medium">${escapeHtml(c.title)}</td>
+          <td class="px-4 py-3 text-xs text-slate-400 truncate max-w-md">${escapeHtml(cleanContent)}</td>
+          <td class="px-4 py-3 text-xs text-right space-x-2 whitespace-nowrap">${actionButtons.join(' ')}</td>
+        </tr>
+      `;
+    });
+
+    if (typeof window.renderProjectIcons === 'function') window.renderProjectIcons();
   } catch (err) {
-    tbody.innerHTML = `<tr><td colspan="4" class="px-4 py-6 text-center text-xs text-rose-400">Failed to load chapters.</td></tr>`;
+    console.error('Failed to load chapters:', err);
+    tbody.innerHTML = `<tr><td colspan="3" class="px-4 py-6 text-center text-xs text-rose-400">Failed to load chapters.</td></tr>`;
   }
 }
 
@@ -929,6 +1130,11 @@ async function updateChapterDropdownForSession(topic) {
 }
 
 window.editChapterByKey = function(key) {
+  const { canEdit } = getTeacherPermissionFlags();
+  if (!canEdit) {
+    alert('You do not have Edit permission for chapters.');
+    return;
+  }
   const chapter = window.teacherChaptersMap[key];
   if (chapter) {
     window.editChapter(chapter);
@@ -936,6 +1142,12 @@ window.editChapterByKey = function(key) {
 };
 
 window.editChapter = function(chapter) {
+  const { canEdit } = getTeacherPermissionFlags();
+  if (!canEdit) {
+    alert('You do not have Edit permission for chapters.');
+    return;
+  }
+
   document.getElementById('edit-chapter-id').value = chapter.chapterId || chapter._id || '';
   document.getElementById('modal-chapter-title').value = chapter.title || '';
   document.getElementById('modal-chapter-content').value = normalizeChapterText(chapter.content);
@@ -955,12 +1167,18 @@ window.editChapter = function(chapter) {
 };
 
 window.deleteChapter = async function(chapterId) {
+  const { canDelete } = getTeacherPermissionFlags();
+  if (!canDelete) {
+    alert('You do not have Delete permission for chapters.');
+    return;
+  }
   if (!confirm('Are you sure you want to delete this chapter?')) return;
   try {
     const res = await fetch(`/api/chapters/${chapterId}`, { method: 'DELETE' });
     const data = await res.json();
     if (data.success) {
-      loadChapters();
+      const currentTopic = document.getElementById('chapters-manage-topic-select')?.value || '';
+      loadChapters(currentTopic);
     } else {
       alert(data.message || 'Failed to delete chapter');
     }

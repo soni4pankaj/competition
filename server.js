@@ -27,6 +27,35 @@ const io = new Server(server, { cors: { origin: '*' } });
 
 const upload = multer({ storage: multer.memoryStorage() });
 
+// Teacher Permission LOGIC
+
+const VALID_TEACHER_PERMISSIONS = ['nil', 'edit', 'delete', 'all'];
+
+function normalizeTeacherPermission(perm) {
+  const val = String(perm || 'nil').trim().toLowerCase();
+  return VALID_TEACHER_PERMISSIONS.includes(val) ? val : 'nil';
+}
+
+
+
+function hasTeacherPermission(req, requiredLevel) {
+  const user = req.session && req.session.user;
+  if (!user) return false;
+  if (user.role === 'admin') return true;
+  if (user.role !== 'teacher') return false;
+
+  const perm = normalizeTeacherPermission(user.teacherPermission);
+  if (requiredLevel === 'edit') return perm === 'edit' || perm === 'all';
+  if (requiredLevel === 'delete') return perm === 'delete' || perm === 'all';
+  return false;
+}
+
+
+
+
+// Logic ended
+
+
 // Official NEET Marking Scheme Constants
 const NEET_MARKS_CORRECT = 4;
 const NEET_MARKS_WRONG = -1;
@@ -562,12 +591,28 @@ app.get('/teacher-dashboard', requireTeacherAuth, (req, res) => {
   res.sendFile(path.join(__dirname, 'views', 'teacher.html'));
 });
 
-// Current User Session
-app.get('/api/current-user', (req, res) => {
-  if (req.session && req.session.user) {
-    res.json({ success: true, user: req.session.user });
-  } else {
-    res.status(401).json({ success: false, message: 'Not authenticated' });
+// Current User Session (refreshed from MongoDB so permission edits take effect immediately)
+app.get('/api/current-user', async (req, res) => {
+  if (!req.session || !req.session.user) {
+    return res.status(401).json({ success: false, message: 'Not authenticated' });
+  }
+  try {
+    const dbUser = await User.findById(req.session.user.id, '-password').lean();
+    if (!dbUser) {
+      return res.status(401).json({ success: false, message: 'User not found' });
+    }
+    const freshUser = {
+      id: dbUser._id,
+      username: dbUser.username,
+      role: dbUser.role,
+      assignedTopics: dbUser.assignedTopics && dbUser.assignedTopics.length > 0 ? dbUser.assignedTopics : ['default'],
+      teacherPermission: normalizeTeacherPermission(dbUser.teacherPermission)
+    };
+    req.session.user = freshUser;
+    return res.json({ success: true, user: freshUser });
+  } catch (err) {
+    console.error('GET /api/current-user error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to load current user' });
   }
 });
 
@@ -584,7 +629,8 @@ app.post('/api/login', async (req, res) => {
       id: user._id,
       username: user.username,
       role: user.role,
-      assignedTopics: user.assignedTopics && user.assignedTopics.length > 0 ? user.assignedTopics : ['default']
+      assignedTopics: user.assignedTopics && user.assignedTopics.length > 0 ? user.assignedTopics : ['default'],
+      teacherPermission: normalizeTeacherPermission(user.teacherPermission)
     };
 
     res.json({ success: true, user: req.session.user });
@@ -604,8 +650,13 @@ app.get('/api/admin/users', async (req, res) => {
 });
 
 app.post('/api/admin/users', async (req, res) => {
-  const { username, password, role, assignedTopics, assignedQuiz } = req.body;
+  const { username, password, role, assignedTopics, assignedQuiz, teacherPermission } = req.body;
   try {
+    const cleanUsername = String(username || '').trim();
+    if (!cleanUsername || !password) {
+      return res.status(400).json({ success: false, message: 'Username and password are required.' });
+    }
+
     let topicsArray = assignedTopics;
     if (typeof assignedTopics === 'string') {
       topicsArray = assignedTopics.split(',').map(t => t.trim()).filter(Boolean);
@@ -617,13 +668,28 @@ app.post('/api/admin/users', async (req, res) => {
       topicsArray = ['default'];
     }
 
-    const newUser = new User({ username, password, role: role || 'user', assignedTopics: topicsArray });
+    const newUser = new User({
+      username: cleanUsername,
+      password,
+      role: role || 'user',
+      assignedTopics: topicsArray,
+      teacherPermission: normalizeTeacherPermission(teacherPermission)
+    });
     await newUser.save();
     res.json({ success: true, message: 'User created successfully!' });
   } catch (err) {
-    res.status(500).json({ success: false, message: 'Error: Username may already exist.' });
+    console.error('POST /api/admin/users error:', err);
+    if (err && err.code === 11000) {
+      return res.status(409).json({ success: false, message: 'Error: Username already exists.' });
+    }
+    if (err && err.name === 'ValidationError') {
+      return res.status(400).json({ success: false, message: `Validation error: ${err.message}` });
+    }
+    res.status(500).json({ success: false, message: err.message || 'Failed to create user.' });
   }
 });
+
+
 
 app.delete('/api/admin/users/:id', async (req, res) => {
   try {
@@ -635,7 +701,7 @@ app.delete('/api/admin/users/:id', async (req, res) => {
 });
 
 app.put('/api/admin/users/:id', async (req, res) => {
-  const { username, password, role, assignedTopics, assignedQuiz } = req.body;
+  const { username, password, role, assignedTopics, assignedQuiz, teacherPermission } = req.body;
   try {
     let topicsArray = assignedTopics;
     if (typeof assignedTopics === 'string') {
@@ -645,15 +711,32 @@ app.put('/api/admin/users/:id', async (req, res) => {
       topicsArray = assignedQuiz.split(',').map(t => t.trim()).filter(Boolean);
     }
 
-    const updateData = { username, role, assignedTopics: topicsArray };
+    const updateData = {
+      username,
+      role,
+      assignedTopics: topicsArray,
+      teacherPermission: normalizeTeacherPermission(teacherPermission)
+    };
     if (password && password.trim() !== '') {
       updateData.password = password;
     }
 
-    const updatedUser = await User.findByIdAndUpdate(req.params.id, updateData, { new: true });
+    const updatedUser = await User.findByIdAndUpdate(
+      req.params.id,
+      updateData,
+      { new: true, runValidators: true }
+    );
     if (!updatedUser) {
       return res.status(404).json({ success: false, message: 'User not found' });
     }
+
+    // If the edited user currently has an active session, keep it in sync
+    if (req.session && req.session.user && String(req.session.user.id) === String(updatedUser._id)) {
+      req.session.user.role = updatedUser.role;
+      req.session.user.assignedTopics = updatedUser.assignedTopics;
+      req.session.user.teacherPermission = normalizeTeacherPermission(updatedUser.teacherPermission);
+    }
+
     res.json({ success: true, message: 'User updated successfully!', user: updatedUser });
   } catch (err) {
     res.status(500).json({ success: false, message: 'Failed to update user' });
@@ -856,10 +939,6 @@ app.post('/api/topics/:topicId/bulk-upload', upload.single('file'), async (req, 
 });
 
 // Participant Chapter Progress & Weak-Point Report (JSON, CSV, or Printable HTML/PDF)
-// Query params:
-//   participants: "all" or comma-separated "nameKey::pin" (e.g. "sandeep::1234,riya::5678")
-//   chapterId:    "all" or a specific chapterId
-//   format:       "json" (default) | "csv" | "pdf"
 app.get('/api/reports/participant-chapter-progress', async (req, res) => {
   try {
     const rawParticipants = String(req.query.participants || 'all').trim();
@@ -898,7 +977,6 @@ app.get('/api/reports/participant-chapter-progress', async (req, res) => {
       progressByKey.set(`${nKey}::${pPin}`, doc);
     }
 
-    // Build unified participant list from Participant and ParticipantProgress records
     const combinedKeys = new Set();
     const metaByKey = new Map();
 
@@ -940,7 +1018,6 @@ app.get('/api/reports/participant-chapter-progress', async (req, res) => {
         ? rawAttempts.filter(att => String(att.chapterId || '').trim() === filterChapterId)
         : rawAttempts;
 
-      // Aggregate per chapter
       const chapAggMap = new Map();
       for (const att of filteredAttempts) {
         const cId = String(att.chapterId || 'general').trim() || 'general';
@@ -990,7 +1067,6 @@ app.get('/api/reports/participant-chapter-progress', async (req, res) => {
           ? Math.max(0, Math.round((item.totalScore / item.maxPossibleScore) * 100))
           : 0;
 
-        // Weak point rule: accuracy < 60% OR score percentage < 50% (or net negative score)
         const isWeak = item.totalQuestions > 0 && (accuracyPct < 60 || scorePct < 50 || item.totalScore < 0);
 
         let weakReason = 'Strong performance';
@@ -1225,6 +1301,339 @@ app.get('/api/reports/participant-chapter-progress', async (req, res) => {
     });
   }
 });
+
+const PDFDocument = require('pdfkit');
+
+// Topic & Multi-Chapter PDF Builder Endpoint
+// Helper: Make plain-text physics notation cleaner for PDFKit output
+function formatPdfText(raw) {
+  return String(raw || '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\\n/g, '\n')
+    .replace(/Δ/g, 'Delta ')
+    .replace(/Ω/g, 'Ohm')
+    .replace(/μ/g, 'mu')
+    .replace(/τ/g, 'tau')
+    .replace(/α/g, 'alpha')
+    .replace(/∞/g, 'infinity')
+    .replace(/→/g, '->')
+    .replace(/±/g, '+/-')
+    .replace(/≤/g, '<=')
+    .replace(/≥/g, '>=')
+    .replace(/\$\$/g, '')
+    .replace(/\$/g, '')
+    .replace(/\\Rightarrow/g, '=>')
+    .replace(/\\sim/g, '~')
+    .replace(/\\times/g, 'x')
+    .replace(/\\cdot/g, '.')
+    .replace(/\\_/g, '_')
+    .replace(/\{([^{}]+)\}/g, '$1')
+    .replace(/\s*\n{3,}/g, '\n\n')
+    .trim();
+}
+
+// Helper: Draw a subtle horizontal rule
+function drawDivider(doc, color = '#cbd5e1') {
+  const y = doc.y + 4;
+  doc
+    .save()
+    .moveTo(doc.page.margins.left, y)
+    .lineTo(doc.page.width - doc.page.margins.right, y)
+    .strokeColor(color)
+    .lineWidth(0.75)
+    .stroke()
+    .restore();
+  doc.moveDown(0.7);
+}
+
+// Helper: Ensure enough vertical space remains before starting a block
+function ensureSpace(doc, neededHeight = 70) {
+  const bottomLimit = doc.page.height - doc.page.margins.bottom;
+  if (doc.y + neededHeight > bottomLimit) {
+    doc.addPage();
+  }
+}
+
+app.post('/api/reports/topic-chapters-pdf', async (req, res) => {
+  try {
+    const topic = String(req.body.topic || '').trim();
+    const chapterIds = Array.isArray(req.body.chapterIds)
+      ? req.body.chapterIds.map(id => String(id).trim()).filter(Boolean)
+      : [];
+    const includeContent = req.body.includeContent !== false;
+    const includeMcqs = req.body.includeMcqs !== false;
+    const includeAnswers = req.body.includeAnswers !== false;
+
+    if (!topic || chapterIds.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Topic and at least one chapter are required.'
+      });
+    }
+
+    const chapters = await Chapter.find({
+      topic,
+      $or: [
+        { chapterId: { $in: chapterIds } },
+        { _id: { $in: chapterIds.filter(id => mongoose.Types.ObjectId.isValid(id)) } }
+      ]
+    }).lean();
+
+    if (!chapters.length) {
+      return res.status(404).json({
+        success: false,
+        message: 'No matching chapters found for this topic.'
+      });
+    }
+
+    // Preserve requested selection order where possible
+    const orderMap = new Map(chapterIds.map((id, idx) => [id, idx]));
+    chapters.sort((a, b) => {
+      const ka = orderMap.get(String(a.chapterId || a._id)) ?? 999;
+      const kb = orderMap.get(String(b.chapterId || b._id)) ?? 999;
+      return ka - kb;
+    });
+
+    const resolvedChapterIds = chapters.map(c => c.chapterId).filter(Boolean);
+    const mcqs = includeMcqs
+      ? await Question.find({
+          category: topic,
+          chapterId: { $in: resolvedChapterIds }
+        }).sort({ id: 1 }).lean()
+      : [];
+
+    const doc = new PDFDocument({
+      margin: 48,
+      size: 'A4',
+      bufferPages: true
+    });
+
+    const safeFilename = `${topic.replace(/[^a-z0-9_-]/gi, '_')}_Report.pdf`;
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}"`);
+    doc.pipe(res);
+
+    const contentWidth = doc.page.width - doc.page.margins.left - doc.page.margins.right;
+    const generatedAt = new Date().toLocaleString('en-IN');
+
+    // Title Banner
+    doc
+      .font('Helvetica-Bold')
+      .fontSize(20)
+      .fillColor('#0f172a')
+      .text(formatPdfText(topic), { width: contentWidth, align: 'left' });
+
+    doc
+      .moveDown(0.25)
+      .font('Helvetica')
+      .fontSize(9.5)
+      .fillColor('#64748b')
+      .text(`Generated: ${generatedAt}   |   Chapters: ${chapters.length}`, { align: 'left' });
+
+    drawDivider(doc, '#94a3b8');
+
+    const answerKey = [];
+
+    chapters.forEach((ch, idx) => {
+      if (idx > 0) doc.addPage();
+
+      const chapterTitle = formatPdfText(ch.title || ch.chapterId);
+
+      // Chapter Heading
+      doc
+        .font('Helvetica-Bold')
+        .fontSize(14)
+        .fillColor('#312e81')
+        .text(`${idx + 1}. ${chapterTitle}`, { width: contentWidth, align: 'left' });
+
+      drawDivider(doc, '#cbd5e1');
+
+      // Chapter Study Content (Justified paragraphs + clean bullet lines)
+      if (includeContent) {
+        const cleanContent = formatPdfText(ch.content);
+        if (!cleanContent) {
+          doc.font('Helvetica-Oblique').fontSize(10).fillColor('#64748b').text('No reading content available.');
+          doc.moveDown(0.6);
+        } else {
+          const blocks = cleanContent.split(/\n\s*\n/);
+          for (const block of blocks) {
+            const lines = block.split('\n').map(l => l.trim()).filter(Boolean);
+            for (const line of lines) {
+              const isSubheading = /^\d+\.\s+[A-Z]/.test(line) && line.length < 95 && !line.includes('=');
+              const isBullet = /^[-•*]\s+/.test(line);
+
+              if (isSubheading) {
+                ensureSpace(doc, 40);
+                doc.moveDown(0.4);
+                doc
+                  .font('Helvetica-Bold')
+                  .fontSize(11.5)
+                  .fillColor('#0f172a')
+                  .text(line, { width: contentWidth, align: 'left' });
+                doc.moveDown(0.2);
+              } else if (isBullet) {
+                const bulletBody = line.replace(/^[-•*]\s+/, '');
+                ensureSpace(doc, 32);
+                doc
+                  .font('Helvetica')
+                  .fontSize(10)
+                  .fillColor('#1e293b')
+                  .text(`•  ${bulletBody}`, {
+                    width: contentWidth - 12,
+                    indent: 0,
+                    align: 'justify',
+                    lineGap: 2.5
+                  });
+                doc.moveDown(0.25);
+              } else {
+                ensureSpace(doc, 32);
+                doc
+                  .font('Helvetica')
+                  .fontSize(10)
+                  .fillColor('#1e293b')
+                  .text(line, {
+                    width: contentWidth,
+                    align: 'justify',
+                    lineGap: 2.5
+                  });
+                doc.moveDown(0.35);
+              }
+            }
+          }
+        }
+      }
+
+      // Chapter MCQs
+      if (includeMcqs) {
+        const chapterQuestions = mcqs.filter(q => q.chapterId === ch.chapterId);
+        ensureSpace(doc, 48);
+        doc.moveDown(0.5);
+        doc
+          .font('Helvetica-Bold')
+          .fontSize(12.5)
+          .fillColor('#0f172a')
+          .text(`MCQs (${chapterQuestions.length})`, { align: 'left' });
+        drawDivider(doc, '#e2e8f0');
+
+        if (!chapterQuestions.length) {
+          doc.font('Helvetica-Oblique').fontSize(10).fillColor('#64748b').text('No MCQs found for this chapter.');
+          doc.moveDown(0.5);
+        } else {
+          chapterQuestions.forEach((q, qIdx) => {
+            const rawQ = String(q.question || q.questionText || '');
+            const [qPart, expPart] = rawQ.split('||EXP||');
+            const qText = formatPdfText(qPart);
+            const expText = expPart ? formatPdfText(expPart) : '';
+            const correctIdx = q.answer !== undefined ? q.answer : q.correctAnswer;
+
+            ensureSpace(doc, 95);
+
+            doc
+              .font('Helvetica-Bold')
+              .fontSize(10)
+              .fillColor('#0f172a')
+              .text(`Q${qIdx + 1}. ${qText}`, {
+                width: contentWidth,
+                align: 'left',
+                lineGap: 2
+              });
+
+            doc.moveDown(0.15);
+
+            (q.options || []).forEach((opt, oIdx) => {
+              const letter = String.fromCharCode(65 + oIdx);
+              doc
+                .font('Helvetica')
+                .fontSize(9.5)
+                .fillColor('#334155')
+                .text(`${letter}. ${formatPdfText(opt)}`, {
+                  width: contentWidth - 18,
+                  indent: 18,
+                  align: 'left',
+                  lineGap: 1.5
+                });
+            });
+
+            if (includeAnswers) {
+              const ansLabel = Number.isInteger(correctIdx) && correctIdx >= 0
+                ? String.fromCharCode(65 + correctIdx)
+                : 'N/A';
+              answerKey.push({
+                chapter: chapterTitle,
+                qNum: qIdx + 1,
+                ansLabel,
+                explanation: expText
+              });
+            }
+
+            doc.moveDown(0.65);
+          });
+        }
+      }
+    });
+
+    // Answer Key Section
+    if (includeAnswers && answerKey.length > 0) {
+      doc.addPage();
+      doc
+        .font('Helvetica-Bold')
+        .fontSize(16)
+        .fillColor('#0f172a')
+        .text('Answer Key & Explanations', { align: 'left' });
+      drawDivider(doc, '#94a3b8');
+
+      answerKey.forEach(item => {
+        ensureSpace(doc, 36);
+        const prefix = `${item.chapter} — Q${item.qNum}: Option ${item.ansLabel}`;
+        const body = item.explanation ? `  |  ${item.explanation}` : '';
+
+        doc
+          .font('Helvetica-Bold')
+          .fontSize(9.5)
+          .fillColor('#0f172a')
+          .text(prefix, { continued: Boolean(body), width: contentWidth, align: 'left' });
+
+        if (body) {
+          doc
+            .font('Helvetica')
+            .fontSize(9.5)
+            .fillColor('#334155')
+            .text(body, { width: contentWidth, align: 'justify', lineGap: 2 });
+        }
+        doc.moveDown(0.45);
+      });
+    }
+
+    // Running Header & Footer on Every Page
+    const range = doc.bufferedPageRange();
+    for (let i = 0; i < range.count; i++) {
+      doc.switchToPage(i);
+      const pageNum = i + 1;
+
+      doc
+        .font('Helvetica')
+        .fontSize(8)
+        .fillColor('#94a3b8')
+        .text(
+          `${formatPdfText(topic)}  •  Page ${pageNum} of ${range.count}`,
+          doc.page.margins.left,
+          doc.page.height - 32,
+          { width: contentWidth, align: 'center' }
+        );
+    }
+
+    doc.end();
+  } catch (err) {
+    console.error('Error generating topic chapters PDF:', err);
+    if (!res.headersSent) {
+      return res.status(500).json({
+        success: false,
+        message: err.message || 'PDF generation failed'
+      });
+    }
+  }
+});
+
 
 
 
@@ -1625,4 +2034,5 @@ mongoose.connect(process.env.MONGODB_URI)
     });
   })
   .catch((err) => console.error('MongoDB connection error:', err));
+  
   

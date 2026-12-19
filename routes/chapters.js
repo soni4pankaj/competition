@@ -2,6 +2,15 @@ const express = require('express');
 const router = express.Router();
 const Chapter = require('../models/Chapter');
 
+function getChapterPermission(req) {
+  const user = req.session && req.session.user;
+  if (!user) return { role: null, perm: 'nil' };
+  return {
+    role: user.role,
+    perm: String(user.teacherPermission || 'nil').trim().toLowerCase()
+  };
+}
+
 // Get all chapters (optionally filtered by topic)
 router.get('/', async (req, res) => {
   try {
@@ -29,6 +38,11 @@ router.post('/', async (req, res) => {
 // Update an existing chapter by ID
 router.put('/:id', async (req, res) => {
   try {
+    const { role, perm } = getChapterPermission(req);
+    if (role !== 'admin' && !['edit', 'delete', 'all'].includes(perm)) {
+      return res.status(403).json({ success: false, message: 'Edit permission required.' });
+    }
+
     const { title, topic, content } = req.body;
 
     // Try finding by custom chapterId first, then fall back to _id
@@ -59,6 +73,11 @@ router.put('/:id', async (req, res) => {
 // Delete a chapter
 router.delete('/:id', async (req, res) => {
   try {
+    const { role, perm } = getChapterPermission(req);
+	if (role !== 'admin' && !['delete', 'all'].includes(perm)) {
+		return res.status(403).json({ success: false, message: 'Delete permission required.' });
+	}
+
     // Try deleting by custom chapterId first, then fall back to _id
     let deletedChapter = await Chapter.findOneAndDelete({ chapterId: req.params.id });
 
@@ -77,3 +96,4 @@ router.delete('/:id', async (req, res) => {
 });
 
 module.exports = router;
+
