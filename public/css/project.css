@@ -601,3 +601,30 @@ button[title*="Delete"]:hover {
   position: relative;
   z-index: 2;
 }
+
+/* Topic Question Bank Manager — Delete Question button (enabled & disabled) */
+#teacher-delete-questions-btn,
+button#teacher-delete-questions-btn {
+  background: linear-gradient(135deg, #e11d48 0%, #be123c 100%) !important;
+  color: #fff1f2 !important;
+  border: 1px solid rgba(251, 113, 133, 0.55) !important;
+  box-shadow: 0 8px 20px -4px rgba(225, 29, 72, 0.45) !important;
+  opacity: 1 !important;
+}
+
+#teacher-delete-questions-btn:hover:not(:disabled),
+button#teacher-delete-questions-btn:hover:not(:disabled) {
+  background: linear-gradient(135deg, #f43f5e 0%, #e11d48 100%) !important;
+  color: #ffffff !important;
+  border-color: rgba(254, 205, 211, 0.8) !important;
+}
+
+#teacher-delete-questions-btn:disabled,
+button#teacher-delete-questions-btn:disabled {
+  background: rgba(136, 19, 55, 0.42) !important;
+  color: rgba(255, 228, 230, 0.72) !important;
+  border: 1px solid rgba(244, 63, 94, 0.35) !important;
+  box-shadow: none !important;
+  opacity: 1 !important;
+  cursor: not-allowed !important;
+}

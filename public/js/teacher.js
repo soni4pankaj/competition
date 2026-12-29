@@ -53,6 +53,52 @@ function escapeHtml(str) {
     .replace(/'/g, '&#39;');
 }
 
+function syncManageDeleteButtonState() {
+  const deleteBtn = document.getElementById('teacher-delete-questions-btn');
+  if (!deleteBtn) return;
+  const { canDelete } = getTeacherPermissionFlags();
+  deleteBtn.disabled = !canDelete;
+}
+
+async function populateManageChapterDropdown(topic, selectedChapterId = 'all') {
+  const chapterSelect = document.getElementById('teacher-manage-chapter-select');
+  const deleteBtn = document.getElementById('teacher-delete-questions-btn');
+
+  if (!chapterSelect) return;
+
+  chapterSelect.innerHTML = '<option value="all">-- All Chapters --</option>';
+  chapterSelect.value = 'all';
+  chapterSelect.disabled = true;
+  if (deleteBtn) deleteBtn.disabled = true;
+
+  if (!topic) return;
+
+  try {
+    const res = await fetch(`/api/chapters?topic=${encodeURIComponent(topic)}`);
+    const data = await res.json();
+    const chapters = data.success && Array.isArray(data.chapters)
+      ? data.chapters.filter(c => c.topic === topic)
+      : [];
+
+    chapterSelect.innerHTML =
+      '<option value="all">-- All Chapters --</option>' +
+      chapters
+        .map(c => `<option value="${escapeHtml(c.chapterId)}">${escapeHtml(c.title)}</option>`)
+        .join('');
+
+    const validSelection = chapters.some(c => c.chapterId === selectedChapterId)
+      ? selectedChapterId
+      : 'all';
+    chapterSelect.value = validSelection;
+    chapterSelect.disabled = false;
+  } catch (err) {
+    console.error('Failed to load chapters for question manager:', err);
+    chapterSelect.disabled = false;
+  } finally {
+    syncManageDeleteButtonState();
+  }
+}
+
 async function loadTeacherData() {
   try {
     const response = await fetch('/api/current-user');
@@ -70,6 +116,7 @@ async function loadTeacherData() {
       };
       localStorage.setItem('currentUser', JSON.stringify(mergedUser));
       updateTeacherPermissionBadge(mergedUser);
+      syncManageDeleteButtonState();
 
       const assignedTopics = mergedUser.assignedTopics;
       const topicSelect = document.getElementById('topicSelect');
@@ -110,15 +157,20 @@ async function refreshTeacherProfile() {
     );
     localStorage.setItem('currentUser', JSON.stringify(currentUser));
     updateTeacherPermissionBadge(currentUser);
+    syncManageDeleteButtonState();
 
     if (typeof initTeacherDashboard === 'function') {
       initTeacherDashboard(currentUser);
     }
 
     const manageTopicSelect = document.getElementById('teacher-manage-topic-select');
+    const manageChapterSelect = document.getElementById('teacher-manage-chapter-select');
     const tbody = document.getElementById('teacher-questions-table-body');
     if (manageTopicSelect && manageTopicSelect.value && tbody && !tbody.textContent.includes('Select a topic')) {
-      loadQuestionsForTopic(manageTopicSelect.value);
+      loadQuestionsForTopic(
+        manageTopicSelect.value,
+        manageChapterSelect ? manageChapterSelect.value : 'all'
+      );
     }
 
     const chaptersTopicSelect = document.getElementById('chapters-manage-topic-select');
@@ -127,7 +179,6 @@ async function refreshTeacherProfile() {
     console.error('Failed to refresh teacher profile:', err);
   }
 }
-
 
 function showRoomWarning(msg, anchorBtn = null) {
   const lobbyCard = document.getElementById('teacher-lobby-card');
@@ -173,8 +224,10 @@ async function populateExcelChapterDropdown(topic) {
 
   chapterSelect.innerHTML = '<option value="">-- Select Chapter --</option>';
   chapterSelect.value = '';
-  if (fileInput) fileInput.value = '';
-  if (fileInput) fileInput.disabled = true;
+  if (fileInput) {
+    fileInput.value = '';
+    fileInput.disabled = true;
+  }
   if (uploadBtn) uploadBtn.disabled = true;
 
   if (!topic) {
@@ -232,6 +285,7 @@ function syncExcelUploadState() {
 window.initTeacherDashboard = function(user) {
   const topics = user && user.assignedTopics && user.assignedTopics.length > 0 ? user.assignedTopics : ['default'];
   updateTeacherPermissionBadge(user);
+  syncManageDeleteButtonState();
 
   const topicSelect = document.getElementById('teacher-topic-select');
   if (topicSelect) {
@@ -242,11 +296,24 @@ window.initTeacherDashboard = function(user) {
   }
 
   const manageTopicSelect = document.getElementById('teacher-manage-topic-select');
+  const manageChapterSelect = document.getElementById('teacher-manage-chapter-select');
   if (manageTopicSelect) {
+    const prevManageTopic = manageTopicSelect.value;
+    const prevManageChapter = manageChapterSelect ? manageChapterSelect.value : 'all';
+
     manageTopicSelect.innerHTML = '';
     topics.forEach(topic => {
       manageTopicSelect.innerHTML += `<option value="${escapeHtml(topic)}">${escapeHtml(topic)}</option>`;
     });
+
+    const initialManageTopic = (prevManageTopic && topics.includes(prevManageTopic))
+      ? prevManageTopic
+      : (topics[0] || '');
+    manageTopicSelect.value = initialManageTopic;
+    populateManageChapterDropdown(
+      initialManageTopic,
+      initialManageTopic === prevManageTopic ? prevManageChapter : 'all'
+    );
   }
 
   const chaptersTopicSelect = document.getElementById('chapters-manage-topic-select');
@@ -305,6 +372,73 @@ document.addEventListener('DOMContentLoaded', () => {
   if (chaptersTopicSelect) {
     chaptersTopicSelect.addEventListener('change', (e) => {
       loadChapters(e.target.value);
+    });
+  }
+
+  const manageTopicSelect = document.getElementById('teacher-manage-topic-select');
+  const manageChapterSelect = document.getElementById('teacher-manage-chapter-select');
+  const deleteQuestionsBtn = document.getElementById('teacher-delete-questions-btn');
+
+  if (manageTopicSelect) {
+    manageTopicSelect.addEventListener('change', (e) => {
+      populateManageChapterDropdown(e.target.value, 'all');
+    });
+  }
+
+  if (manageChapterSelect) {
+    manageChapterSelect.addEventListener('change', () => {
+      syncManageDeleteButtonState();
+    });
+  }
+
+  if (deleteQuestionsBtn) {
+    deleteQuestionsBtn.addEventListener('click', async () => {
+      const { canDelete } = getTeacherPermissionFlags();
+      if (!canDelete) {
+        alert('You do not have Delete permission for questions.');
+        return;
+      }
+
+      const topic = manageTopicSelect ? manageTopicSelect.value : '';
+      const chapterId = manageChapterSelect ? manageChapterSelect.value : 'all';
+      const chapterLabel = manageChapterSelect && manageChapterSelect.selectedOptions[0]
+        ? manageChapterSelect.selectedOptions[0].textContent
+        : 'All Chapters';
+
+      if (!topic) return;
+
+      const scopeText = chapterId && chapterId !== 'all'
+        ? `topic "${topic}" and chapter "${chapterLabel}"`
+        : `ALL chapters under topic "${topic}"`;
+
+      if (!confirm(`Delete all questions in ${scopeText}? This cannot be undone.`)) {
+        return;
+      }
+
+      deleteQuestionsBtn.disabled = true;
+      try {
+        const query = chapterId && chapterId !== 'all'
+          ? `?chapterId=${encodeURIComponent(chapterId)}`
+          : '';
+        const res = await fetch(`/api/topics/${encodeURIComponent(topic)}/questions${query}`, {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ chapterId })
+        });
+        const data = await res.json();
+
+        if (res.ok && data.success) {
+          alert(data.message || 'Questions deleted successfully.');
+          loadQuestionsForTopic(topic, chapterId);
+        } else {
+          alert(data.message || 'Failed to delete questions.');
+        }
+      } catch (err) {
+        console.error('Bulk delete failed:', err);
+        alert('Error deleting questions.');
+      } finally {
+        syncManageDeleteButtonState();
+      }
     });
   }
 
@@ -381,9 +515,9 @@ document.addEventListener('DOMContentLoaded', () => {
   const showQuestionsBtn = document.getElementById('teacher-show-questions-btn');
   if (showQuestionsBtn) {
     showQuestionsBtn.onclick = async () => {
-      const manageTopicSelect = document.getElementById('teacher-manage-topic-select');
       const topic = manageTopicSelect ? manageTopicSelect.value : 'default';
-      loadQuestionsForTopic(topic);
+      const chapterId = manageChapterSelect ? manageChapterSelect.value : 'all';
+      loadQuestionsForTopic(topic, chapterId);
     };
   }
 
@@ -459,9 +593,9 @@ document.addEventListener('DOMContentLoaded', () => {
           alert(data.message || 'MCQs uploaded successfully!');
           excelFileInput.value = '';
 
-          const manageTopicSelect = document.getElementById('teacher-manage-topic-select');
           if (manageTopicSelect && manageTopicSelect.value === topic) {
-            loadQuestionsForTopic(topic);
+            const activeChapterId = manageChapterSelect ? manageChapterSelect.value : 'all';
+            loadQuestionsForTopic(topic, activeChapterId);
           }
         } else {
           setExcelStatus(data.message || 'Upload failed.', 'error');
@@ -597,7 +731,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
 
       const topicSelect = document.getElementById('modal-question-topic');
-      const topic = topicSelect ? topicSelect.value : (document.getElementById('teacher-manage-topic-select')?.value || 'default');
+      const topic = topicSelect ? topicSelect.value : (manageTopicSelect?.value || 'default');
       const chapterSelect = document.getElementById('modal-question-chapter');
       const chapterId = chapterSelect ? chapterSelect.value : '';
 
@@ -630,7 +764,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
         if (data.success) {
           closeQuestionModal();
-          loadQuestionsForTopic(topic);
+          const activeChapterId = manageChapterSelect ? manageChapterSelect.value : 'all';
+          loadQuestionsForTopic(topic, activeChapterId);
         } else {
           alert(data.message || 'Operation failed');
         }
@@ -727,6 +862,11 @@ document.addEventListener('DOMContentLoaded', () => {
           }
           loadChapters(topic);
 
+          if (manageTopicSelect && manageTopicSelect.value === topic) {
+            const currentManageChapter = manageChapterSelect ? manageChapterSelect.value : 'all';
+            populateManageChapterDropdown(topic, currentManageChapter);
+          }
+
           const currentExcelTopic = document.getElementById('excel-topic-select')?.value;
           if (currentExcelTopic && currentExcelTopic === topic) {
             populateExcelChapterDropdown(topic);
@@ -745,7 +885,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 });
 
-async function loadQuestionsForTopic(topic) {
+async function loadQuestionsForTopic(topic, chapterId = 'all') {
   const tbody = document.getElementById('teacher-questions-table-body');
   if (!tbody) return;
   tbody.innerHTML = `<tr><td colspan="4" class="px-4 py-6 text-center text-xs text-slate-400">Loading questions...</td></tr>`;
@@ -753,7 +893,13 @@ async function loadQuestionsForTopic(topic) {
   const { canEdit, canDelete } = getTeacherPermissionFlags();
 
   try {
-    const res = await fetch(`/api/topics/${encodeURIComponent(topic)}/questions`);
+    const chapterSelect = document.getElementById('teacher-manage-chapter-select');
+    const activeChapterId = chapterId || (chapterSelect ? chapterSelect.value : 'all');
+    const query = activeChapterId && activeChapterId !== 'all'
+      ? `?chapterId=${encodeURIComponent(activeChapterId)}`
+      : '';
+
+    const res = await fetch(`/api/topics/${encodeURIComponent(topic)}/questions${query}`);
     const data = await res.json();
 
     if (data.success && data.questions.length > 0) {
@@ -795,7 +941,10 @@ async function loadQuestionsForTopic(topic) {
       });
       if (typeof window.renderProjectIcons === 'function') window.renderProjectIcons();
     } else {
-      tbody.innerHTML = `<tr><td colspan="4" class="px-4 py-6 text-center text-xs text-slate-500">No questions found for this topic. Click "Add Question" to create one.</td></tr>`;
+      const emptyMsg = activeChapterId && activeChapterId !== 'all'
+        ? 'No questions found for this topic and chapter. Click "Add Question" to create one.'
+        : 'No questions found for this topic. Click "Add Question" to create one.';
+      tbody.innerHTML = `<tr><td colspan="4" class="px-4 py-6 text-center text-xs text-slate-500">${emptyMsg}</td></tr>`;
     }
   } catch (err) {
     tbody.innerHTML = `<tr><td colspan="4" class="px-4 py-6 text-center text-xs text-rose-400">Failed to load questions.</td></tr>`;
@@ -820,13 +969,17 @@ async function openQuestionModal(question = null) {
   const currentUser = JSON.parse(localStorage.getItem('currentUser') || '{}');
   const topics = currentUser.assignedTopics && currentUser.assignedTopics.length > 0 ? currentUser.assignedTopics : ['default'];
   const currentManageTopic = document.getElementById('teacher-manage-topic-select')?.value || topics[0];
+  const currentManageChapter = document.getElementById('teacher-manage-chapter-select')?.value || '';
 
   const topicSelect = document.getElementById('modal-question-topic');
   if (topicSelect) {
-    topicSelect.innerHTML = topics.map(t => `<option value="${escapeHtml(t)}" ${t === (question?.category || currentManageTopic) ? 'selected' : ''}>${escapeHtml(t)}</option>`).join('');
+    topicSelect.innerHTML = topics
+      .map(t => `<option value="${escapeHtml(t)}" ${t === (question?.category || currentManageTopic) ? 'selected' : ''}>${escapeHtml(t)}</option>`)
+      .join('');
   }
 
-  await updateChapterDropdownForModal(topicSelect?.value, question?.chapterId);
+  const preferredChapter = question?.chapterId || (currentManageChapter !== 'all' ? currentManageChapter : '');
+  await updateChapterDropdownForModal(topicSelect?.value, preferredChapter);
 
   if (topicSelect) {
     topicSelect.onchange = (e) => updateChapterDropdownForModal(e.target.value);
@@ -899,8 +1052,10 @@ window.deleteQuestion = async function(id) {
     const data = await res.json();
     if (data.success) {
       const manageTopicSelect = document.getElementById('teacher-manage-topic-select');
+      const manageChapterSelect = document.getElementById('teacher-manage-chapter-select');
       const topic = manageTopicSelect ? manageTopicSelect.value : 'default';
-      loadQuestionsForTopic(topic);
+      const chapterId = manageChapterSelect ? manageChapterSelect.value : 'all';
+      loadQuestionsForTopic(topic, chapterId);
     } else {
       alert(data.message || 'Failed to delete');
     }
@@ -1169,4 +1324,3 @@ window.deleteChapter = async function(chapterId) {
     alert('Error deleting chapter');
   }
 };
-

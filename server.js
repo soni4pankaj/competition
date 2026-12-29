@@ -92,7 +92,7 @@ app.use('/sounds', express.static(path.join(__dirname, 'sounds')));
 app.use('/api/admin', adminRoutes);
 app.use('/api/chapters', chapterRoutes);
 
-let questions = [];
+
 const rooms = {};
 const DISCONNECT_GRACE_MS = 45000;
 
@@ -817,12 +817,20 @@ app.get('/api/questions', async (req, res) => {
 app.get('/api/topics/:topicId/questions', async (req, res) => {
   try {
     const { topicId } = req.params;
-    const questionsList = await Question.find({ category: topicId });
+    const chapterId = String(req.query.chapterId || '').trim();
+
+    const filter = { category: topicId };
+    if (chapterId && chapterId !== 'all') {
+      filter.chapterId = chapterId;
+    }
+
+    const questionsList = await Question.find(filter).sort({ id: 1 });
     res.json({ success: true, questions: questionsList });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
   }
 });
+
 
 app.post('/api/topics/:topicId/questions', async (req, res) => {
   try {
@@ -872,6 +880,33 @@ app.delete('/api/questions/:id', async (req, res) => {
     res.status(500).json({ success: false, message: 'Failed to delete question' });
   }
 });
+
+app.delete('/api/topics/:topicId/questions', requireTeacherPermission('delete'), async (req, res) => {
+  try {
+    const topicId = String(req.params.topicId || '').trim();
+    const chapterId = String((req.body && req.body.chapterId) || req.query.chapterId || '').trim();
+
+    if (!topicId) {
+      return res.status(400).json({ success: false, message: 'Topic is required.' });
+    }
+
+    const filter = { category: topicId };
+    if (chapterId && chapterId !== 'all') {
+      filter.chapterId = chapterId;
+    }
+
+    const result = await Question.deleteMany(filter);
+    return res.json({
+      success: true,
+      deletedCount: result.deletedCount || 0,
+      message: `Deleted ${result.deletedCount || 0} question(s).`
+    });
+  } catch (err) {
+    console.error('Bulk delete questions error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to delete questions.' });
+  }
+});
+
 
 app.put('/api/questions/:id', async (req, res) => {
   try {
